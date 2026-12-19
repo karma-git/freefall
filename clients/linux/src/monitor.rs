@@ -73,11 +73,20 @@ pub fn shortcut_activated(id: &str) -> Option<Signal> {
 /// it (`trigger_description` from BindShortcuts): a binding the user never
 /// confirmed, or one with no keys, is no way to stop the agent.
 pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
-    shortcuts
+    if let Some((_, trigger)) = shortcuts
         .iter()
         .find(|(id, trigger)| id == STOP_SHORTCUT_ID && !trigger.trim().is_empty())
-        .map(|(_, trigger)| trigger.trim().to_string())
-        .ok_or_else(|| "the compositor bound no keys to the stop shortcut".into())
+    {
+        return Ok(trigger.trim().to_string());
+    }
+    if shortcuts.iter().any(|(id, _)| id == STOP_SHORTCUT_ID) {
+        return Err(
+            "the compositor bound no keys to the stop shortcut (bind freefall-stop in your compositor, \
+             e.g. Hyprland global shortcut)"
+                .into(),
+        );
+    }
+    Err("the compositor bound no keys to the stop shortcut".into())
 }
 
 /// The app id Freefall registers with the portal before binding the stop

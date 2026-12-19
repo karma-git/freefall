@@ -21,12 +21,19 @@ if [ "$(uname -s)" != "Linux" ]; then
 fi
 
 # Re-run inside a private D-Bus session so nothing reaches the user's bus.
+# Force X11 and clear Wayland env vars so host Wayland desktops do not hijack
+# GTK windows or display detection.
 if [ -z "${FREEFALL_E2E_INNER:-}" ]; then
-  exec env FREEFALL_E2E_INNER=1 dbus-run-session -- "$0" "$@"
+  exec env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE GDK_BACKEND=x11 FREEFALL_E2E_INNER=1 dbus-run-session -- "$0" "$@"
 fi
 
 mkdir -p "$ROOT/.scratch"
 SCRATCH=$(mktemp -d "$ROOT/.scratch/linux-e2e.XXXXXXXX")
+# Isolate XDG_RUNTIME_DIR so at-spi-bus-launcher does not overwrite the host
+# desktop's /run/user/$UID/at-spi/bus_0 socket.
+export XDG_RUNTIME_DIR="$SCRATCH/runtime"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
 PIDS=()
 cleanup() {
   local result=$?
@@ -70,6 +77,17 @@ fi
 PIDS+=($!)
 export NO_AT_BRIDGE=0 GTK_A11Y=atspi
 sleep 0.5
+# On dbus-broker systems (Arch, Fedora), org.a11y.atspi.Registry uses systemd
+# activation which is unavailable inside dbus-run-session; start registryd
+# directly when needed.
+for r in /usr/libexec/at-spi2-registryd /usr/lib/at-spi2-core/at-spi2-registryd /usr/lib/at-spi2-registryd; do
+  if [ -x "$r" ]; then
+    "$r" >"$SCRATCH/atspi-registryd.log" 2>&1 &
+    PIDS+=($!)
+    sleep 0.3
+    break
+  fi
+done
 
 start_fixture() { # status name color x y
   rm -f "$1"

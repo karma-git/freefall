@@ -145,6 +145,21 @@ impl Portal {
         OwnedObjectPath::try_from(s).map_err(e)
     }
 
+    fn available_cursor_modes(&self, iface: &str) -> Option<u32> {
+        let reply = self
+            .conn
+            .call_method(
+                Some(DESTINATION),
+                OBJECT,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(iface, "AvailableCursorModes"),
+            )
+            .ok()?;
+        let v: OwnedValue = reply.body().deserialize().ok()?;
+        u32::try_from(v).ok()
+    }
+
     fn create_session(&mut self, iface: &str) -> Result<OwnedObjectPath, String> {
         let token = self.token();
         let session_token = self.token();
@@ -228,6 +243,11 @@ impl Portal {
             add_restore(&mut o, remote, restore::Step::SelectDevices, restore_token);
             self.request(RD, "SelectDevices", &token, &(&handle, o))?;
         }
+        let available_cursor_modes = self.available_cursor_modes(SC);
+        // Only ask for an embedded cursor if the portal advertises it (or does
+        // not expose AvailableCursorModes); avoids failing SelectSources and
+        // closing the session on backends that lack embedded cursor support.
+        let want_cursor = available_cursor_modes.is_none() || portal::cursor_mode(available_cursor_modes).is_some();
         let sources = |token: &str, cursor: bool| {
             let mut o = Options::new();
             o.insert("handle_token", Value::from(token.to_string()));
@@ -240,11 +260,11 @@ impl Portal {
             o
         };
         let token = self.token();
-        match self.request(SC, "SelectSources", &token, &(&handle, sources(&token, true))) {
+        match self.request(SC, "SelectSources", &token, &(&handle, sources(&token, want_cursor))) {
             Ok(_) => {}
             // Some backends do not offer an embedded cursor: ask without it,
             // but never reopen a picker the user cancelled or left unanswered.
-            Err(err) if portal::retry_without_cursor(&err) => {
+            Err(err) if want_cursor && portal::retry_without_cursor(&err) => {
                 let token = self.token();
                 self.request(SC, "SelectSources", &token, &(&handle, sources(&token, false)))?;
             }
@@ -674,7 +694,9 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<String, Str
         )
         .map(|_| ())
         .map_err(e);
-    let session = p.create_session(GS)?;
+    let session = p
+        .create_session(GS)
+        .map_err(|err| monitor::bind_error(err, &app_id, &registered))?;
     let token = p.token();
     let mut o = Options::new();
     o.insert("handle_token", Value::from(token.as_str()));

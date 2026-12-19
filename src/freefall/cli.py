@@ -163,6 +163,31 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
 
 
 # ---------------------------------------------------------------------- doctor
+def _mic_check() -> tuple[str, str, str]:
+    try:
+        import sounddevice
+    except ImportError:
+        return ("Microphone", "not checked", "--voice needs pip install 'freefall[voice]'")
+    except Exception:  # PortAudio missing or broken; doctor must still finish.
+        return ("Microphone", "unavailable", "--voice could not load PortAudio")
+    try:
+        # Query the same format as mic_chunks without starting a recording.
+        _call_with_timeout(
+            lambda: sounddevice.check_input_settings(samplerate=16000, channels=1, dtype="int16"),
+            _MIC_QUERY_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return (
+            "Microphone",
+            "unverified",
+            f"--voice: the default input did not answer the 16 kHz mono PCM16 query"
+            f" within {_MIC_QUERY_TIMEOUT_S:g} s (audio driver stuck?)",
+        )
+    except Exception:
+        return ("Microphone", "unavailable", "--voice needs a default input supporting 16 kHz mono PCM16")
+    return ("Microphone", "ok", "--voice (default input supports 16 kHz mono PCM16)")
+
+
 def _perm_checks_windows() -> list[tuple[str, str, str]]:
     """Windows has no TCC-style permission prompts; report what applies."""
     rows = []
@@ -180,32 +205,29 @@ def _perm_checks_windows() -> list[tuple[str, str, str]]:
             "--live" + ("" if elevated else " (elevated targets need running as administrator)"),
         )
     )
-    try:
-        import sounddevice
-    except ImportError:
-        rows.append(("Microphone", "not checked", "--voice needs pip install 'freefall[voice]'"))
-    except Exception:  # PortAudio missing or broken; doctor must still finish.
-        rows.append(("Microphone", "unavailable", "--voice could not load PortAudio"))
-    else:
+    rows.append(_mic_check())
+    return rows
+
+
+def _perm_checks_linux() -> list[tuple[str, str, str]]:
+    """Linux has no macOS TCC prompts; report display session, PipeWire, and mic."""
+    import ctypes
+
+    rows = []
+    wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+    x11 = bool(os.environ.get("DISPLAY"))
+    if wayland:
+        rows.append(("Display server", "wayland", "ScreenCast portal + PipeWire (freefall-linux)"))
         try:
-            # Query the same format as mic_chunks without starting a recording.
-            _call_with_timeout(
-                lambda: sounddevice.check_input_settings(samplerate=16000, channels=1, dtype="int16"),
-                _MIC_QUERY_TIMEOUT_S,
-            )
-        except TimeoutError:
-            rows.append(
-                (
-                    "Microphone",
-                    "unverified",
-                    f"--voice: the default input did not answer the 16 kHz mono PCM16 query"
-                    f" within {_MIC_QUERY_TIMEOUT_S:g} s (audio driver stuck?)",
-                )
-            )
-        except Exception:
-            rows.append(("Microphone", "unavailable", "--voice needs a default input supporting 16 kHz mono PCM16"))
-        else:
-            rows.append(("Microphone", "ok", "--voice (default input supports 16 kHz mono PCM16)"))
+            ctypes.CDLL("libpipewire-0.3.so.0")
+            rows.append(("PipeWire", "ok", "Wayland screen capture (libpipewire-0.3.so.0)"))
+        except OSError:
+            rows.append(("PipeWire", "MISSING", "Wayland capture needs libpipewire-0.3.so.0"))
+    elif x11:
+        rows.append(("Display server", "x11", "X11 capture + XInput2/XTest (freefall-linux)"))
+    else:
+        rows.append(("Display server", "none", "set DISPLAY or WAYLAND_DISPLAY for freefall-linux"))
+    rows.append(_mic_check())
     return rows
 
 
@@ -272,6 +294,8 @@ def _perm_checks_macos() -> list[tuple[str, str, str]]:
 def _perm_checks() -> list[tuple[str, str, str]]:
     if sys.platform == "win32":
         return _perm_checks_windows()
+    if sys.platform.startswith("linux"):
+        return _perm_checks_linux()
     return _perm_checks_macos()
 
 
@@ -815,8 +839,12 @@ def _port_open(host: str, port: int) -> bool:
 
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
+    is_linux = sys.platform.startswith("linux")
     print(f"freefall {__version__} doctor\n")
-    print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for freefall run here):")
+    if is_linux:
+        print_report("Linux environment checks (brain + freefall-linux):")
+    else:
+        print_report(f"Permissions of {_host_app()}, the app that runs this terminal (only for freefall run here):")
     perms = _perm_checks()
     for name, status, why in perms:
         print_report(why, first=f"  {name:<17} {status:<14} ", rest=" " * 32)
@@ -826,20 +854,24 @@ def cmd_doctor(args) -> int:
         for line in app_lines:
             lead = line[: len(line) - len(line.lstrip())]
             print_report(line.lstrip(), first=lead, rest=lead + "    ")
-    try:
-        from .capture.displays import cursor_position, list_displays
+    if is_linux:
+        print()
+        print_report("Displays: handled by freefall-linux (X11 RandR / Wayland ScreenCast portal)", rest="  ")
+    else:
+        try:
+            from .capture.displays import cursor_position, list_displays
 
-        print("\nDisplays:")
-        unit = "px" if sys.platform == "win32" else "pt"
-        for d in list_displays():
-            main = " main" if d.is_main else ""
-            print(
-                f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
-            )
-        cx, cy = cursor_position()
-        print(f"  cursor at ({cx:.0f},{cy:.0f})")
-    except Exception as exc:
-        print(f"\nDisplays: error {exc}")
+            print("\nDisplays:")
+            unit = "px" if sys.platform == "win32" else "pt"
+            for d in list_displays():
+                main = " main" if d.is_main else ""
+                print(
+                    f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
+                )
+            cx, cy = cursor_position()
+            print(f"  cursor at ({cx:.0f},{cy:.0f})")
+        except Exception as exc:
+            print(f"\nDisplays: error {exc}")
     print()
     print_report("Provider keys (env var names only, values never printed):")
     for vendor in (
@@ -872,11 +904,11 @@ def cmd_doctor(args) -> int:
             print_report(line.strip(), rest="  ")
     print()
     print_report(f"Configured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}", rest="  ")
-    selection = (None, None) if sys.platform == "win32" else app_selection()
+    selection = (None, None) if sys.platform != "darwin" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print_report(line, rest="  ")
     brain_up = _port_open("127.0.0.1", 8765)
-    if sys.platform == "win32":
+    if sys.platform != "darwin":
         how = "start with freefall serve"
     else:
         how = "Freefall.app starts one by itself; by hand: freefall serve"
@@ -925,7 +957,13 @@ def cmd_doctor(args) -> int:
         print()
         print_report(f"Note: {note}", rest="  ")
     if not fixes:
-        print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
+        if is_linux:
+            print()
+            print_report(
+                "All good. Start the brain with 'freefall serve', then run freefall-linux --text \"show me a dry run\""
+            )
+        else:
+            print("\n" + all_good_line(has_app, terminal_ready=not terminal_permission_fixes(perms, _host_app())))
     else:
         print(f"\nTo fix ({len(fixes)}):")
         for i, fix in enumerate(fixes, 1):
@@ -998,7 +1036,13 @@ async def _run_async(args, cfg: Config) -> int:
         display = pick_display(cfg.display)
         backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
     except Exception as exc:
-        out(f"capture unavailable: {exc}")
+        if sys.platform.startswith("linux"):
+            out(
+                "capture unavailable: the Python CLI capture backends support macOS and Windows; "
+                "on Linux run 'freefall serve' with 'freefall-linux' (or Freefall.AppImage)"
+            )
+        else:
+            out(f"capture unavailable: {exc}")
         tele.close()
         return 2
     killswitch = KillSwitch()

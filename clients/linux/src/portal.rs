@@ -32,6 +32,15 @@ pub fn source_type(private: bool) -> u32 {
     if private { SOURCE_WINDOW } else { SOURCE_MONITOR }
 }
 
+/// Embedded cursor mode when the ScreenCast portal advertises it in
+/// `AvailableCursorModes`, otherwise `None` (omit `cursor_mode` instead of
+/// letting `SelectSources` fail and close the session).
+pub fn cursor_mode(available_modes: Option<u32>) -> Option<u32> {
+    available_modes
+        .filter(|m| m & CURSOR_EMBEDDED != 0)
+        .map(|_| CURSOR_EMBEDDED)
+}
+
 /// The Request object a portal call will answer on: the sender's unique
 /// name without ':' and with '.' as '_', then the handle token.
 pub fn request_path(unique_name: &str, token: &str) -> String {
@@ -583,6 +592,9 @@ mod tests {
         assert!(response(1).unwrap_err().contains("cancelled"));
         assert!(response(2).is_err());
         assert_eq!(source_type(true), SOURCE_WINDOW);
+        assert_eq!(cursor_mode(Some(3)), Some(CURSOR_EMBEDDED));
+        assert_eq!(cursor_mode(Some(1)), None);
+        assert_eq!(cursor_mode(None), None);
         let monitor = Stream {
             node: 40,
             position: Some([1920, 0]),
