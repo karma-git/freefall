@@ -140,9 +140,9 @@ async def listen_and_transcribe(
     use_notify: bool,
 ) -> str:
     from freefall.audio.stt import make_stt
-    from freefall.config import Config
+    from freefall.config import load_config
 
-    cfg = Config.from_env()
+    cfg = load_config()
     cfg.stt = stt_spec
     if language:
         cfg.stt_language = language
