@@ -50,11 +50,15 @@ pub mod windows;
 #[cfg(target_os = "linux")]
 pub mod atspi_dbus;
 #[cfg(target_os = "linux")]
+pub mod evdev;
+#[cfg(target_os = "linux")]
 pub mod gpu;
 #[cfg(target_os = "linux")]
 pub mod portal_dbus;
 #[cfg(all(target_os = "linux", feature = "pipewire"))]
 pub mod pw;
+#[cfg(target_os = "linux")]
+pub mod wl;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
@@ -64,7 +68,7 @@ use freefall_client_core::fakes;
 use freefall_client_core::privacy::TargetBinding;
 use freefall_client_core::protocol::Mode;
 use freefall_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
-use freefall_client_core::session::UserMonitor;
+use freefall_client_core::session::{OpenOutcome, UserMonitor};
 
 use crate::monitor::{ChannelMonitor, StopMethods};
 
@@ -197,8 +201,222 @@ pub fn take_max_width(args: Vec<String>) -> Result<(Vec<String>, Option<u32>), S
     Ok((rest, width))
 }
 
+/// Split `--mode drive` out so the shared parser keeps refusing bare drive mode
+/// on headless clients without an explicit consent flow.
+pub fn take_drive_mode(args: Vec<String>) -> (Vec<String>, bool) {
+    let mut out = Vec::with_capacity(args.len());
+    let mut drive = false;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--mode" && args.get(i + 1).is_some_and(|v| v.eq_ignore_ascii_case("drive")) {
+            out.push("--mode".into());
+            out.push("guide".into());
+            drive = true;
+            i += 2;
+            continue;
+        }
+        if args[i] == "--drive" {
+            out.push("--mode".into());
+            out.push("guide".into());
+            drive = true;
+            i += 1;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    (out, drive)
+}
+
+fn confirm_timeout_s() -> u64 {
+    std::env::var("FREEFALL_CONFIRM_TIMEOUT_S")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&s| s > 0)
+        .unwrap_or(60)
+}
+
+#[cfg(target_os = "linux")]
+fn stdin_ready_within(timeout_s: u64) -> bool {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    unsafe extern "C" {
+        fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
+    }
+    let timeout_ms = timeout_s.saturating_mul(1000).min(i32::MAX as u64) as i32;
+    let mut pfd = PollFd {
+        fd: 0,
+        events: 0x0001, // POLLIN
+        revents: 0,
+    };
+    // SAFETY: `pfd` is a valid stack PollFd wrapping stdin fd 0.
+    unsafe { poll(&mut pfd, 1, timeout_ms) > 0 }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn stdin_ready_within(_timeout_s: u64) -> bool {
+    true
+}
+
+fn ask_terminal_yes_no(prompt: &str, timeout_s: u64) -> bool {
+    use std::io::{IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    let _ = write!(std::io::stderr(), "{prompt}");
+    let _ = std::io::stderr().flush();
+    if !stdin_ready_within(timeout_s) {
+        let _ = writeln!(std::io::stderr(), "\ntimed out after {timeout_s}s — denied");
+        return false;
+    }
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line).is_err() {
+        return false;
+    }
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// Interactive confirmation gate before enabling pointer/keyboard control in Drive mode.
+fn confirm_drive_consent(yes: bool) -> Result<bool, String> {
+    if yes {
+        return Ok(true);
+    }
+    let timeout = confirm_timeout_s();
+    if ask_terminal_yes_no(
+        &format!(
+            "Allow Freefall Drive mode to control your mouse and keyboard on this computer? [y/N] (timeout {timeout}s) "
+        ),
+        timeout,
+    ) {
+        return Ok(true);
+    }
+    Err("drive mode cancelled: permission was not granted (pass --yes or confirm at a terminal)".into())
+}
+
+/// Per-action confirmation callback (`confirm.request`). Never auto-approves on `--yes`
+/// so high-risk actions (e.g. submitting forms or deleting files) require explicit approval.
+fn confirm_action(summary: &str) -> bool {
+    let timeout = confirm_timeout_s();
+    ask_terminal_yes_no(
+        &format!("Freefall confirmation requested: {summary}\nApprove? [y/N] (timeout {timeout}s) "),
+        timeout,
+    )
+}
+
+/// Extracts the executable path from a `.desktop` `Exec=` value, handling quoted
+/// paths with spaces and ignoring desktop field codes (`%u`, `%f`, etc.).
+pub fn parse_desktop_exec(value: &str) -> Option<String> {
+    let s = value.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let bin = if let Some(rest) = s.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                }
+                '"' => break,
+                _ => out.push(ch),
+            }
+        }
+        out
+    } else {
+        s.split_whitespace().next().unwrap_or("").to_string()
+    };
+    if bin.is_empty() || bin.starts_with('%') {
+        None
+    } else {
+        Some(bin)
+    }
+}
+
+/// Matches a `.desktop` file's `[Desktop Entry]` section against `needle`, skipping
+/// `NoDisplay=true` / `Hidden=true` entries and ignoring `[Desktop Action ...]` sections.
+pub fn match_desktop_entry(text: &str, stem: &str, needle: &str) -> Option<String> {
+    let mut in_main = false;
+    let mut app_name: Option<String> = None;
+    let mut exec: Option<String> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            if in_main {
+                break;
+            }
+            in_main = t == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main || t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some(v) = t.strip_prefix("NoDisplay=")
+            && v.trim().eq_ignore_ascii_case("true")
+        {
+            return None;
+        }
+        if let Some(v) = t.strip_prefix("Hidden=")
+            && v.trim().eq_ignore_ascii_case("true")
+        {
+            return None;
+        }
+        if let Some(v) = t.strip_prefix("Name=") {
+            app_name.get_or_insert_with(|| v.trim().to_ascii_lowercase());
+        } else if let Some(v) = t.strip_prefix("Exec=") {
+            exec.get_or_insert_with(|| parse_desktop_exec(v).unwrap_or_default());
+        }
+    }
+    let norm = |s: &str| {
+        s.trim()
+            .to_ascii_lowercase()
+            .replace(['-', '_'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let needle_norm = norm(needle);
+    let stem_norm = norm(stem);
+    let name_norm = app_name.as_deref().map(norm);
+    let stripped = needle_norm
+        .strip_suffix(" web browser")
+        .or_else(|| needle_norm.strip_suffix(" browser"))
+        .or_else(|| needle_norm.strip_suffix(" app"));
+    let matches_name = name_norm.as_deref() == Some(needle_norm.as_str())
+        || stem_norm == needle_norm
+        || stripped.is_some_and(|base| name_norm.as_deref() == Some(base) || stem_norm == base);
+    if matches_name {
+        exec.filter(|e| !e.is_empty())
+    } else {
+        None
+    }
+}
+
+/// Classifies an `open "..."` target as `"url"`, `"folder"`, or `"app"`.
+pub fn classify_open_target(target: &str) -> &'static str {
+    let t = target.trim();
+    if t.starts_with("http://") || t.starts_with("https://") || t.starts_with("mailto:") {
+        "url"
+    } else if t.starts_with('/') || t.starts_with("~/") || std::path::Path::new(t).is_dir() {
+        "folder"
+    } else {
+        "app"
+    }
+}
+
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
+    let drive_consent = if a.mode == Mode::Drive {
+        confirm_drive_consent(a.yes)?
+    } else {
+        false
+    };
     let real = real_backends(a.mode, a.private.as_deref())?;
     // Plainly, before anything acts: what stops this run, and what is missing.
     for line in real.stops.lines() {
@@ -213,7 +431,22 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         consent: Some(Gate::terminal(a.yes).sharing(disclosure(a, &real.stops))),
         owner_token: None,
     };
-    runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
+    let options = runner::RunOptions {
+        drive_consent,
+        opener: Some(Box::new(linux_open)),
+        confirm: Some(Box::new(confirm_action)),
+    };
+    runner::run_with_options(CLIENT_NAME, a, real.backends, hooks, options, output)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_open(target: &str) -> Result<OpenOutcome, String> {
+    linux::open_target(target)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn linux_open(_target: &str) -> Result<OpenOutcome, String> {
+    Err("open is only implemented on Linux here".into())
 }
 
 /// The core's `UserMonitor`: the session polls it between brain messages and
@@ -229,6 +462,7 @@ pub fn main() -> i32 {
     if args.first().map(String::as_str) == Some("stop") {
         return stop_command(&args[1..], stopfile::default_path(), &mut |line| println!("{line}"));
     }
+    let (args, want_drive) = take_drive_mode(args);
     let (args, max_width) = match take_max_width(args) {
         Ok(split) => split,
         Err(e) => {
@@ -239,7 +473,7 @@ pub fn main() -> i32 {
     if let Some(width) = max_width {
         pixels::set_frame_width(width);
     }
-    let a = match runner::parse_args(&args) {
+    let mut a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) if e == runner::USAGE => {
             println!("{e}\n{MAX_WIDTH_USAGE}\n{STOP_USAGE}");
@@ -254,6 +488,9 @@ pub fn main() -> i32 {
             return 2;
         }
     };
+    if want_drive {
+        a.mode = Mode::Drive;
+    }
     let print = |line: String| println!("{line}");
     // A run without --text only checks the connection: it builds no screen
     // backend at all (on Wayland that would open the screen-share dialog and
@@ -403,34 +640,75 @@ mod linux {
                 };
                 // The window token is kept per --private name (`restore`).
                 let window_for = private.filter(|_| target.is_some());
-                let mut session = portal_dbus::Portal::connect()?.start(window_for, mode == Mode::Drive)?;
-                let frames = frame_source(
-                    session.fd.take().ok_or("no PipeWire remote")?,
-                    &session.stream,
-                    target.is_some(),
-                )?;
-                let session = std::rc::Rc::new(session);
-                let capture = portal_dbus::PortalCapture::new(session.clone(), frames, target)?;
-                let input: Box<dyn Input> = if mode == Mode::Drive {
-                    Box::new(portal_dbus::RemoteInput::new(session, target.is_some()))
+                let prefer_wlr = std::env::var("FREEFALL_WAYLAND_CAPTURE").is_ok_and(|v| v.eq_ignore_ascii_case("wlr"));
+                let prefer_wlr_input =
+                    std::env::var("FREEFALL_WAYLAND_INPUT").is_ok_and(|v| v.eq_ignore_ascii_case("wlr"));
+                let (capture, input): (Box<dyn freefall_client_core::backend::Capture>, Box<dyn Input>) = if prefer_wlr
+                {
+                    eprintln!(
+                        "note: FREEFALL_WAYLAND_CAPTURE=wlr uses wlroots screencopy/virtual-input directly \
+                         (bypasses xdg-desktop-portal permission dialogs)"
+                    );
+                    let cap = wl::WlrCapture::connect()?;
+                    let inp: Box<dyn Input> = if mode == Mode::Drive {
+                        Box::new(wl::WlrInput::connect()?)
+                    } else {
+                        Box::new(input::ElementsOnly)
+                    };
+                    (Box::new(cap), inp)
                 } else {
-                    Box::new(input::ElementsOnly)
-                };
-                // The stop shortcut where the compositor binds one; the stop
-                // file and SIGUSR1 everywhere (GNOME without an app id or
-                // before 48, Hyprland). With neither, acting modes are refused.
-                match portal_dbus::start_shortcut_monitor(tx) {
-                    Ok(keys) => {
-                        stops.shortcut = Some(keys);
-                        monitors.push(keys_monitor);
+                    match portal_dbus::Portal::connect().and_then(|p| p.start(window_for, mode == Mode::Drive)) {
+                        Ok(mut session) => {
+                            let fd = session.fd.take().ok_or("no PipeWire remote")?;
+                            let frames = frame_source(fd, &session.stream, target.is_some())?;
+                            let session = std::rc::Rc::new(session);
+                            let cap = portal_dbus::PortalCapture::new(session.clone(), frames, target)?;
+                            let inp: Box<dyn Input> = if mode == Mode::Drive {
+                                if prefer_wlr_input {
+                                    Box::new(wl::WlrInput::connect()?)
+                                } else {
+                                    Box::new(portal_dbus::RemoteInput::new(session, target.is_some()))
+                                }
+                            } else {
+                                Box::new(input::ElementsOnly)
+                            };
+                            (Box::new(cap), inp)
+                        }
+                        Err(portal_err) if !portal_err.contains("cancelled") && target.is_none() => {
+                            return Err(format!(
+                                "{portal_err}; on Hyprland/Sway/wlroots you can opt into direct wlroots capture \
+                                 (bypasses portal dialogs) with FREEFALL_WAYLAND_CAPTURE=wlr"
+                            ));
+                        }
+                        Err(portal_err) => return Err(portal_err),
                     }
-                    Err(err) => stops.missing.push(format!("the stop shortcut: {err}")),
+                };
+                // The stop shortcut where the compositor binds one; otherwise try
+                // evdev (/dev/input/event*) for Esc twice + user takeover; plus
+                // the stop file and SIGUSR1 everywhere (GNOME without an app id
+                // or before 48, Hyprland, COSMIC). With none, acting modes are refused.
+                if !mode.posts_nothing() {
+                    match portal_dbus::start_shortcut_monitor(tx.clone()) {
+                        Ok(keys) => {
+                            stops.shortcut = Some(keys);
+                            monitors.push(keys_monitor);
+                        }
+                        Err(portal_err) => match evdev::start_monitor(tx) {
+                            Ok(()) => {
+                                stops.esc_twice = true;
+                                monitors.push(keys_monitor);
+                            }
+                            Err(evdev_err) => stops.missing.push(format!(
+                                "the stop shortcut: {portal_err}; evdev fallback: {evdev_err}"
+                            )),
+                        },
+                    }
                 }
                 add_stop_file(stopfile::default_path(), true, &mut stops, &mut monitors);
                 let (monitor, monitor_error) = joined(monitors, &stops);
                 Ok(Real {
                     backends: Backends {
-                        capture: Box::new(capture),
+                        capture,
                         ax: ax_backend(atspi),
                         input,
                         probe: Box::new(ProcProbe),
@@ -449,6 +727,96 @@ mod linux {
             Some(src) => Box::new(ax::AtspiAx::new(src, Box::new(ProcProbe))),
             None => Box::new(NoAccessibility),
         }
+    }
+
+    pub fn open_target(target: &str) -> Result<OpenOutcome, String> {
+        use std::process::{Command, Stdio};
+
+        let trimmed = target.trim();
+        if trimmed.is_empty() {
+            return Err("bad_command: open needs a non-empty target".into());
+        }
+        let kind = classify_open_target(trimmed);
+        let expanded = if let Some(rest) = trimmed.strip_prefix("~/")
+            && let Ok(home) = std::env::var("HOME")
+        {
+            format!("{home}/{rest}")
+        } else {
+            trimmed.to_string()
+        };
+        if kind == "url" || kind == "folder" {
+            let mut child = Command::new("xdg-open")
+                .arg(&expanded)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("failed to run xdg-open: {e}"))?;
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if let Ok(Some(status)) = child.try_wait()
+                && !status.success()
+            {
+                return Err(format!("xdg-open exited with status {status}"));
+            }
+            return Ok(if kind == "url" {
+                OpenOutcome::url()
+            } else {
+                OpenOutcome::folder()
+            });
+        }
+        let cmd = resolve_app_binary(trimmed).ok_or_else(|| "open_not_found".to_string())?;
+        Command::new(&cmd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch {trimmed}: {e}"))?;
+        Ok(OpenOutcome::app(trimmed))
+    }
+
+    fn resolve_app_binary(name: &str) -> Option<String> {
+        let candidate = name.trim();
+        let lower = candidate.to_ascii_lowercase().replace(' ', "-");
+        if let Some(exec) = find_desktop_exec(candidate) {
+            return Some(exec);
+        }
+        let path_var = std::env::var("PATH").unwrap_or_default();
+        for trial in [candidate, lower.as_str()] {
+            if path_var
+                .split(':')
+                .any(|dir| std::path::Path::new(dir).join(trial).is_file())
+            {
+                return Some(trial.to_string());
+            }
+        }
+        None
+    }
+
+    fn find_desktop_exec(name: &str) -> Option<String> {
+        let mut dirs = vec![std::path::PathBuf::from("/usr/share/applications")];
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(std::path::PathBuf::from(home).join(".local/share/applications"));
+        }
+        let needle = name.trim().to_ascii_lowercase();
+        for dir in dirs {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("desktop") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                if let Some(bin) = match_desktop_entry(&text, stem, &needle) {
+                    return Some(bin);
+                }
+            }
+        }
+        None
     }
 
     /// Full screen: no target, so no app's tree is ever read.
@@ -717,5 +1085,56 @@ mod tests {
             }
             assert!(!c.stopped());
         }
+    }
+
+    #[test]
+    fn drive_flag_and_open_classification_work() {
+        let (rest, drive) = take_drive_mode(s(&["--mode", "drive", "--yes", "--text", "hi"]));
+        assert!(drive);
+        assert_eq!(rest, s(&["--mode", "guide", "--yes", "--text", "hi"]));
+        assert!(runner::parse_args(&rest).is_ok());
+
+        let (rest, drive) = take_drive_mode(s(&["--drive", "--text", "hi"]));
+        assert!(drive);
+        assert_eq!(rest, s(&["--mode", "guide", "--text", "hi"]));
+
+        let (rest, drive) = take_drive_mode(s(&["--mode", "dry-run"]));
+        assert!(!drive);
+        assert_eq!(rest, s(&["--mode", "dry-run"]));
+
+        assert_eq!(classify_open_target("https://broadcastwell.com"), "url");
+        assert_eq!(classify_open_target("http://localhost:8000"), "url");
+        assert_eq!(classify_open_target("mailto:test@example.com"), "url");
+        assert_eq!(classify_open_target("/tmp"), "folder");
+        assert_eq!(classify_open_target("~/Downloads"), "folder");
+        assert_eq!(classify_open_target("Chromium"), "app");
+
+        assert_eq!(
+            parse_desktop_exec("\"/opt/My App/bin/app\" --new-window %U"),
+            Some("/opt/My App/bin/app".into())
+        );
+        assert_eq!(
+            parse_desktop_exec("/usr/bin/chromium %U"),
+            Some("/usr/bin/chromium".into())
+        );
+        assert_eq!(parse_desktop_exec("%U"), None);
+
+        let entry = "[Desktop Entry]\nName=Chromium\nExec=\"/usr/bin/chromium\" %U\n\n[Desktop Action new]\nName=New\nExec=/usr/bin/wrong\n";
+        assert_eq!(
+            match_desktop_entry(entry, "chromium", "chromium"),
+            Some("/usr/bin/chromium".into())
+        );
+        let hidden = "[Desktop Entry]\nName=Chromium\nNoDisplay=true\nExec=/usr/bin/chromium\n";
+        assert_eq!(match_desktop_entry(hidden, "chromium", "chromium"), None);
+
+        let brave = "[Desktop Entry]\nName=Brave\nGenericName=Web Browser\nExec=brave %U\n";
+        assert_eq!(
+            match_desktop_entry(brave, "brave-browser", "brave browser"),
+            Some("brave".into())
+        );
+        assert_eq!(
+            match_desktop_entry(brave, "brave", "brave browser"),
+            Some("brave".into())
+        );
     }
 }

@@ -234,6 +234,18 @@ pub fn run(client_name: &str, a: &Args, backends: Backends) -> Result<Vec<String
     run_with(client_name, a, backends, RunHooks::fake())
 }
 
+/// Extra opt-in hooks beyond the headless default (`RunHooks`), used by OS
+/// clients that implement Drive consent, app/URL opening, and confirmations.
+#[derive(Default)]
+pub struct RunOptions {
+    /// Whether the user accepted interactive Drive mode for this session.
+    pub drive_consent: bool,
+    /// Launcher for `open "target"` commands outside dry-run.
+    pub opener: Option<crate::session::OpenHandler>,
+    /// Interactive confirmation callback for `confirm.request`.
+    pub confirm: Option<crate::session::ConfirmHandler>,
+}
+
 /// [`run`] with a real target and a user-input monitor.
 pub fn run_with(client_name: &str, a: &Args, backends: Backends, hooks: RunHooks) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
@@ -247,7 +259,19 @@ pub fn run_with_output(
     client_name: &str,
     a: &Args,
     backends: Backends,
+    hooks: RunHooks,
+    output: impl FnMut(String),
+) -> Result<(), String> {
+    run_with_options(client_name, a, backends, hooks, RunOptions::default(), output)
+}
+
+/// [`run_with_output`] with optional Drive consent, opener, and confirmation handlers.
+pub fn run_with_options(
+    client_name: &str,
+    a: &Args,
+    backends: Backends,
     mut hooks: RunHooks,
+    options: RunOptions,
     mut output: impl FnMut(String),
 ) -> Result<(), String> {
     // Don't submit a task the client would abandon at once.
@@ -261,6 +285,7 @@ pub fn run_with_output(
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
     cfg.hide_password_managers = !a.show_password_managers;
+    cfg.drive_consent = options.drive_consent;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if picks_private_display(cfg.platform.as_deref()) {
@@ -288,6 +313,12 @@ pub fn run_with_output(
     let windows_probe = a.fake && a.text.is_none() && cfg.platform.as_deref() == Some("windows");
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    if let Some(opener) = options.opener {
+        c.set_opener(opener);
+    }
+    if let Some(confirm) = options.confirm {
+        c.set_confirm_handler(confirm);
+    }
     let created = c.start(Duration::from_secs(5))?;
     // The Windows Start menu check shows its stdout: only the missing key
     // hint, nothing else, and like any bare launch it sends no frame.

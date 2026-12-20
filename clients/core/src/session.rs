@@ -133,6 +133,50 @@ fn leaves_field_then_types(line: &Line) -> bool {
     }
 }
 
+/// Result of executing `open "target"` outside dry-run, formatted onto the wire
+/// (`observed.open` / `observed.opened_app` in `dispatch.py`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenOutcome {
+    pub open: &'static str,
+    pub opened_app: Option<String>,
+}
+
+impl OpenOutcome {
+    pub fn url() -> Self {
+        Self {
+            open: "url",
+            opened_app: None,
+        }
+    }
+
+    pub fn folder() -> Self {
+        Self {
+            open: "folder",
+            opened_app: None,
+        }
+    }
+
+    pub fn app(name: impl Into<String>) -> Self {
+        Self {
+            open: "app",
+            opened_app: Some(name.into()),
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        match &self.opened_app {
+            Some(app) => json!({ "via": "open", "open": self.open, "opened_app": app }),
+            None => json!({ "via": "open", "open": self.open }),
+        }
+    }
+}
+
+/// Opens a target app, URL, or folder for `open "..."`.
+pub type OpenHandler = Box<dyn FnMut(&str) -> Result<OpenOutcome, String>>;
+
+/// Interactive confirmation callback for high-risk brain requests (`confirm.request`).
+pub type ConfirmHandler = Box<dyn FnMut(&str) -> bool>;
+
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 
@@ -198,6 +242,10 @@ pub struct Client<T: Transport> {
     /// The last element line acted on a password field (`focus #N`,
     /// `press #N`, a confirmed `type #N`).
     secure_focus: bool,
+    /// Launcher for `open "target"` when acting outside dry-run.
+    opener: Option<OpenHandler>,
+    /// Optional interactive confirmation handler for `confirm.request`.
+    confirm_handler: Option<ConfirmHandler>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -238,6 +286,8 @@ impl<T: Transport> Client<T> {
             monitor: None,
             clicked: None,
             secure_focus: false,
+            opener: None,
+            confirm_handler: None,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -522,7 +572,11 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
+                let approved = !self.stopped
+                    && match self.confirm_handler.as_mut() {
+                        Some(ask) => ask(&r.summary),
+                        None => self.cfg.confirm == ConfirmPolicy::Approve,
+                    };
                 // The summary is the line asked about: a typed value prints as its length.
                 self.log
                     .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
@@ -786,6 +840,16 @@ impl<T: Transport> Client<T> {
         self.monitor = Some(monitor);
     }
 
+    /// Sets the handler for `open "target"` in acting modes.
+    pub fn set_opener(&mut self, opener: OpenHandler) {
+        self.opener = Some(opener);
+    }
+
+    /// Sets an interactive confirmation callback for `confirm.request`.
+    pub fn set_confirm_handler(&mut self, handler: ConfirmHandler) {
+        self.confirm_handler = Some(handler);
+    }
+
     /// Feed everything the user did since the last poll to the session.
     /// Returns the strongest decision (KillAll over Interrupt over Ignore).
     pub fn poll_user(&mut self) -> Result<Decision, String> {
@@ -805,9 +869,9 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; acting modes
+    /// call the platform opener when present.
+    fn open(&mut self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
             && app(name) != app(target)
@@ -817,7 +881,10 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        match self.opener.as_mut() {
+            Some(open) => open(name).map(|outcome| outcome.to_json()),
+            None => Err("bad_command: this client cannot open apps or folders yet".into()),
+        }
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
@@ -1006,5 +1073,35 @@ mod tests {
         assert_eq!(refusal_hint(&[]), None, "nothing to post");
         let mixed = [planned("click 1 1"), planned("press a")].concat();
         assert_eq!(refusal_hint(&mixed), None, "both families: no guess");
+    }
+
+    #[test]
+    fn opener_and_confirm_handler_run_when_installed() {
+        use crate::fakes;
+        use crate::transport::mem_pair;
+        let (t, mut brain) = mem_pair();
+        let mut cfg = ClientConfig::new("test");
+        cfg.mode = Mode::Drive;
+        cfg.drive_consent = true;
+        let mut c = Client::new(cfg, t, fakes::backends(None).0);
+        c.set_opener(Box::new(|_| Ok(OpenOutcome::url())));
+        c.set_confirm_handler(Box::new(|summary| summary.contains("safe")));
+
+        let obs = c.open("https://example.com").unwrap();
+        assert_eq!(obs["via"], "open");
+        assert_eq!(obs["open"], "url");
+
+        c.session = Some("s_1".into());
+        brain
+            .send_text(encode(
+                ev::CONFIRM_REQUEST,
+                Some("s_1"),
+                1.0,
+                1,
+                &json!({"confirm_id": "k_1", "summary": "Submit form", "countdown_s": 1.0}),
+            ))
+            .unwrap();
+        c.pump(Duration::from_millis(50)).unwrap();
+        assert_eq!(c.log.last().unwrap(), "confirm false: Submit form");
     }
 }

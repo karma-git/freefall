@@ -223,6 +223,20 @@ def _perm_checks_linux() -> list[tuple[str, str, str]]:
             rows.append(("PipeWire", "ok", "Wayland screen capture (libpipewire-0.3.so.0)"))
         except OSError:
             rows.append(("PipeWire", "MISSING", "Wayland capture needs libpipewire-0.3.so.0"))
+        if os.environ.get("FREEFALL_WAYLAND_CAPTURE", "").lower() == "wlr":
+            rows.append(("Wayland capture", "wlr", "opt-in wlroots screencopy (bypasses portal)"))
+        evdev_readable = any(
+            os.access(os.path.join("/dev/input", name), os.R_OK)
+            for name in (os.listdir("/dev/input") if os.path.isdir("/dev/input") else [])
+            if name.startswith("event")
+        )
+        rows.append((
+            "Input monitor",
+            "evdev-ok" if evdev_readable else "portal",
+            "/dev/input readable (Esc/takeover fallback)"
+            if evdev_readable
+            else "needs GlobalShortcuts portal binding (or input group)",
+        ))
     elif x11:
         rows.append(("Display server", "x11", "X11 capture + XInput2/XTest (freefall-linux)"))
     else:
