@@ -26,10 +26,11 @@ import sys
 import time
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
+VENV_DIR = REPO_ROOT / ".venv"
+VENV_PYTHON = VENV_DIR / "bin" / "python"
 DRIVE_SCRIPT = Path(__file__).resolve().with_name("run-drive-wayland.sh")
 
-if VENV_PYTHON.exists() and Path(sys.executable).resolve() != VENV_PYTHON.resolve():
+if VENV_PYTHON.exists() and Path(sys.prefix).resolve() != VENV_DIR.resolve():
     os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
@@ -192,6 +193,12 @@ def main() -> int:
         return 0
 
     use_notify = args.toggle or not sys.stdin.isatty()
+    if use_notify and not sys.stdin.isatty():
+        log_path = Path("/tmp/freefall-talk.log")
+        log_f = open(log_path, "a", encoding="utf-8", buffering=1)
+        sys.stdout = log_f
+        sys.stderr = log_f
+        print(f"\n=== freefall-talk {time.strftime('%Y-%m-%d %H:%M:%S')} ===", flush=True)
 
     try:
         while True:
