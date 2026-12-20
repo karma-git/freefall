@@ -51,7 +51,13 @@ FREEFALL_OWNER_TOKEN="$(<"$TOKEN_FILE")"
 export FREEFALL_OWNER_BRAIN="ws://127.0.0.1:${PORT}/v1/session"
 export FREEFALL_MAX_TURNS="$MAX_TURNS"
 export FREEFALL_MAX_SECONDS="$MAX_SECONDS"
-export FREEFALL_WAYLAND_CAPTURE="${FREEFALL_WAYLAND_CAPTURE:-wlr}"
+if [ -z "${FREEFALL_WAYLAND_CAPTURE:-}" ]; then
+  case "${XDG_CURRENT_DESKTOP:-}" in
+    *COSMIC*|*GNOME*|*KDE*) FREEFALL_WAYLAND_CAPTURE="portal" ;;
+    *) FREEFALL_WAYLAND_CAPTURE="wlr" ;;
+  esac
+fi
+export FREEFALL_WAYLAND_CAPTURE
 
 BRAIN_LOG="/tmp/freefall-drive-brain-${PORT}.log"
 # Reuse a warm brain server on $PORT so consecutive tasks start immediately.
