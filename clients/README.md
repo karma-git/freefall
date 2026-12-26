@@ -55,7 +55,19 @@ Full-screen typing still treats the field as unknown. For desktop prompts
 only, the client uses AT-SPI object references, roles and states to identify
 the active window and focused object before asking, after dismissal and
 before retrying. It never requests their text or names. An unavailable or
-ambiguous target blocks the action. Check the run log for the reason.
+ambiguous target blocks the action. The client registers interest in focus
+events for the duration of the request without changing desktop settings.
+A focused control can be a button or another non-text object.
+
+The run log identifies the action and stage. `before dialog` means Zenity
+has not been launched. For a missing active window or incomplete tree,
+check that the app exposes accessibility. With a separate test profile,
+Chrome on Linux may need both `ACCESSIBILITY_ENABLED=1` in its environment
+and `--force-renderer-accessibility` at startup. `dialog` means no approval
+was obtained. `after allow` means the original target could not be verified
+after approval (up to five seconds for focus to return). `before input`
+means the final check blocked the retry. Refocus the intended control and
+start a new request. An approval never transfers to another object.
 
 Screenshots are scaled down by a whole factor to at most 1920 px wide.
 `--max-width N` (320 to 7680) sets another cap. A vision model on this

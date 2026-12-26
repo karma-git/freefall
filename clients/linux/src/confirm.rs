@@ -1,30 +1,54 @@
 //! No TTY: a local, single-action prompt. Never pass the wire summary to GTK,
 //! the process list or a shell. The same accessibility bus must stay alive.
-use crate::atspi_dbus::DbusSource;
+use crate::atspi_dbus::{DbusSource, INACTIVE, NO_WINDOW, UNFOCUSED};
 use freefall_client_core::{protocol::ConfirmRequest, session::FocusCheck};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LOST: &str = "Freefall: focus changed or could not be verified; action blocked";
-const FAILED: &str = "Freefall: desktop confirmation unavailable; action blocked";
-const CANCEL: &str = "Freefall: confirmation cancelled, stopped or timed out";
+const FAILED: &str = "Zenity unavailable; check desktop session";
+const CANCEL: &str = "stopped or disconnected";
+const TIMEOUT: &str = "confirmation timed out";
+
+fn action(summary: &str) -> &'static str {
+    let verb = summary.split_whitespace().next().unwrap_or("").trim_end_matches(':');
+    match verb.to_ascii_lowercase().as_str() {
+        "type" | "write" => "type",
+        "press" | "key" | "keypress" | "hotkey" => "press",
+        "hold" => "hold",
+        "click" | "rightclick" | "right_click" => "click",
+        "double" | "doubleclick" | "double_click" | "dblclick" => "double",
+        "drag" => "drag",
+        "scroll" => "scroll",
+        "open" => "open",
+        _ => "other",
+    }
+}
 
 fn description(summary: &str) -> &'static str {
-    match summary.split_whitespace().next() {
-        Some("type") => "Ввести текст. Поле может быть паролем или его безопасность не установлена. Содержимое скрыто.",
-        Some("press" | "hold") => "Нажать клавишу или элемент интерфейса. Это может отправить данные формы.",
-        Some("click" | "double" | "drag") => "Выполнить действие мышью. Оно может изменить данные.",
-        Some("open") => "Открыть приложение или ссылку. Адрес скрыт.",
+    match action(summary) {
+        "type" => "Ввести текст. Поле может быть паролем или его безопасность не установлена. Содержимое скрыто.",
+        "press" | "hold" => "Нажать клавишу или элемент интерфейса. Это может отправить данные формы.",
+        "click" | "double" | "drag" | "scroll" => "Выполнить действие мышью. Оно может изменить данные.",
+        "open" => "Открыть приложение или ссылку. Адрес скрыт.",
         _ => "Выполнить действие, для которого требуется ваше согласие. Подробности скрыты.",
     }
 }
 
-fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), String> {
-    if stopped() || Instant::now() >= deadline {
-        return Err(CANCEL.into());
+fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), &'static str> {
+    if stopped() {
+        return Err(CANCEL);
+    }
+    if Instant::now() >= deadline {
+        return Err(TIMEOUT);
     }
     // Only desktop and locale settings. In particular, do not hand the GUI
     // helper the owner token, provider keys or the launcher's environment.
+    if !["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|s| !s.is_empty()))
+    {
+        return Err("no desktop display");
+    }
     let mut command = Command::new("/usr/bin/zenity");
     command.env_clear().env("PATH", "/usr/bin:/bin");
     for name in [
@@ -65,58 +89,97 @@ fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -
         .spawn()
         .map_err(|_| FAILED)?;
     loop {
-        if stopped() || Instant::now() >= deadline {
+        let stop = stopped();
+        if stop || Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(CANCEL.into());
+            return Err(if stop { CANCEL } else { TIMEOUT });
         }
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => return Err("Freefall: declined, closed or GUI unavailable".into()),
+            Ok(Some(status)) if status.code() == Some(1) => {
+                return Err("Zenity exit 1; declined, closed or display error");
+            }
+            Ok(Some(_)) => return Err(FAILED),
             Ok(None) => std::thread::sleep(Duration::from_millis(25)),
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(FAILED.into());
+                return Err(FAILED);
             }
         }
     }
 }
 
+// Retry publication of ACTIVE before selecting any target. After dismissal
+// only the pinned objects can satisfy the check. Never acquire a new target.
+fn wait_for<T>(
+    until: Instant,
+    stopped: &mut dyn FnMut() -> bool,
+    mut check: impl FnMut() -> Result<T, &'static str>,
+    transient: &[&str],
+) -> Result<T, &'static str> {
+    loop {
+        if stopped() {
+            return Err(CANCEL);
+        }
+        match check() {
+            Err(why) if transient.contains(&why) && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            result => return result,
+        }
+    }
+}
+
 pub(crate) fn ask(request: &ConfirmRequest, stopped: &mut dyn FnMut() -> bool) -> Result<FocusCheck, String> {
-    // Brain waits 60s including setup, focus restoration and the reply.
+    let kind = action(&request.summary);
+    let fail = move |stage: &str, reason: &str| format!("Freefall: {kind} blocked [{stage}]: {reason}");
     let budget = request.countdown_s.min(60.0).min(super::confirm_timeout_s() as f64);
     if budget <= 0.0 {
-        return Err(CANCEL.into());
+        return Err(fail("before dialog", TIMEOUT));
     }
     let deadline = Instant::now() + Duration::from_secs_f64(budget);
-    let mut bus = DbusSource::for_confirmation().map_err(|_| FAILED)?;
-    let before = bus.focus().map_err(|_| LOST)?;
-    dialog(
-        &request.summary,
-        deadline - Duration::from_secs_f64((budget / 2.0).min(5.0)),
+    let close_by = deadline - Duration::from_secs_f64((budget / 2.0).min(6.0));
+    let mut bus = DbusSource::for_confirmation().map_err(|_| fail("before dialog", "AT-SPI bus unavailable"))?;
+    let watching = bus.watch_focus();
+    let before = wait_for(
+        close_by.min(Instant::now() + Duration::from_secs(1)),
         stopped,
-    )?;
-    let until = deadline.min(Instant::now() + Duration::from_secs(2));
-    loop {
-        if stopped() || Instant::now() >= until {
-            return Err(LOST.into());
+        || bus.focus(),
+        &[NO_WINDOW],
+    )
+    .map_err(|why| {
+        if !watching && why == NO_WINDOW {
+            fail("before dialog", "no active window; focus subscription failed")
+        } else {
+            fail("before dialog", why)
         }
-        if bus.check_focus(&before).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(40));
+    })?;
+    if Instant::now() >= close_by {
+        return Err(fail("before dialog", TIMEOUT));
     }
-    if stopped() || Instant::now() >= deadline {
-        return Err(CANCEL.into());
+    dialog(&request.summary, close_by, stopped).map_err(|why| fail("dialog", why))?;
+    wait_for(
+        deadline.min(Instant::now() + Duration::from_secs(5)),
+        stopped,
+        || bus.check_focus(&before),
+        &[INACTIVE, UNFOCUSED],
+    )
+    .map_err(|why| fail("after allow", why))?;
+    if stopped() {
+        return Err(fail("after allow", CANCEL));
+    }
+    if Instant::now() >= deadline {
+        return Err(fail("after allow", TIMEOUT));
     }
     Ok(Box::new(move || {
         if Instant::now() >= deadline {
-            return Err(CANCEL.into());
+            return Err(fail("before input", TIMEOUT));
         }
-        bus.check_focus(&before).map_err(|_| LOST)?;
+        bus.check_focus(&before).map_err(|why| fail("before input", why))?;
         if Instant::now() >= deadline {
-            return Err(CANCEL.into());
+            return Err(fail("before input", TIMEOUT));
         }
         Ok(())
     }))
@@ -142,6 +205,39 @@ mod tests {
     }
 
     #[test]
+    fn only_known_verbs_are_logged() {
+        assert_eq!(action("TYPE: private"), "type");
+        assert_eq!(action("click 12 23 (secret)"), "click");
+        assert_eq!(action("hotkey ctrl+l"), "press");
+        assert_eq!(action("private details"), "other");
+    }
+
+    #[test]
+    fn only_transient_focus_states_are_retried() {
+        let until = Instant::now() + Duration::from_secs(2);
+        let mut states = [Err(NO_WINDOW), Ok(42)].into_iter();
+        assert_eq!(
+            wait_for(until, &mut || false, || states.next().unwrap(), &[NO_WINDOW]),
+            Ok(42)
+        );
+        let mut states = [Err(INACTIVE), Err(UNFOCUSED), Ok(42)].into_iter();
+        assert_eq!(
+            wait_for(until, &mut || false, || states.next().unwrap(), &[INACTIVE, UNFOCUSED]),
+            Ok(42)
+        );
+        let mut states = [Err("target role changed"), Ok(42)].into_iter();
+        assert_eq!(
+            wait_for(until, &mut || false, || states.next().unwrap(), &[INACTIVE, UNFOCUSED]),
+            Err("target role changed")
+        );
+        assert_eq!(
+            wait_for(Instant::now(), &mut || false, || Err::<(), _>(INACTIVE), &[INACTIVE]),
+            Err(INACTIVE)
+        );
+        assert_eq!(wait_for(until, &mut || true, || Ok(()), &[INACTIVE]), Err(CANCEL));
+    }
+
+    #[test]
     #[ignore = "only on an isolated test display with an AT-SPI fixture and Zenity"]
     fn isolated_desktop_retry() {
         assert!(!std::io::IsTerminal::is_terminal(&std::io::stdin()));
@@ -161,21 +257,27 @@ mod tests {
         let t = Duration::from_secs(1);
         c.start(t).unwrap();
         c.capture_once().unwrap();
-        let line = r#"type "fixture""#;
+        let pointer = std::env::var_os("TEST_POINTER").is_some();
+        let line = if pointer { "click 12 23" } else { r#"type "fixture""# };
         let command = |id: &str, confirmed| json!({"cmds":[{"cmd_id":id,"line":line,"frame_seq":1,"mode":"drive","confirmed":confirmed}]});
-        send("computer.commands", command("c1", false));
-        c.pump(t).unwrap();
-        assert_eq!(c.results[0].error.as_deref(), Some("secure_field"));
+        if !pointer {
+            send("computer.commands", command("c1", false));
+            c.pump(t).unwrap();
+            assert_eq!(c.results[0].error.as_deref(), Some("secure_field"));
+        }
         assert!(handles.posted.borrow().is_empty());
         let request = match std::env::var("TEST_CONFIRM_REQUEST") {
             Ok(raw) => serde_json::from_str(&raw).unwrap(),
             Err(_) => {
-                json!({"cmd_id":"c2","confirm_id":"k","summary":format!("{line} (always asks: credentials)"),"countdown_s":60})
+                json!({"cmd_id":"c2","confirm_id":"k","summary":format!("{line} (requires approval)"),"countdown_s":60})
             }
         };
         send("confirm.request", request);
         c.pump(t).unwrap();
         eprintln!("{:?}", c.log);
+        if let Ok(reason) = std::env::var("EXPECT_BLOCK") {
+            assert!(c.log.iter().any(|s| s.contains(&reason)));
+        }
         if std::env::var_os("TEST_SWITCH_FOCUS").is_some() {
             std::thread::sleep(Duration::from_millis(900));
         }
@@ -183,9 +285,17 @@ mod tests {
         c.pump(t).unwrap();
         let expected = std::env::var("EXPECT_APPROVAL").as_deref() == Ok("yes");
         if std::env::var_os("TEST_SWITCH_FOCUS").is_some() {
-            assert_eq!(c.results[1].error.as_deref(), Some(LOST));
+            assert!(
+                c.results
+                    .last()
+                    .unwrap()
+                    .error
+                    .as_deref()
+                    .unwrap()
+                    .contains("[before input]")
+            );
         }
-        assert_eq!(c.results[1].ok, expected);
+        assert_eq!(c.results.last().unwrap().ok, expected);
         assert_eq!(!handles.posted.borrow().is_empty(), expected);
     }
 }

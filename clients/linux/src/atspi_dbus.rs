@@ -235,60 +235,92 @@ pub(crate) struct Focus {
 }
 
 impl DbusSource {
-    fn states(&self, obj: &ObjRef) -> Result<Vec<u32>, String> {
-        self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetState", &())
+    // Chromium can leave ACTIVE unset until an accessibility client registers
+    // interest. Request no properties. The registry drops this subscription
+    // when the short-lived confirmation connection disconnects.
+    pub(crate) fn watch_focus(&self) -> bool {
+        self.call::<_, ()>(
+            REGISTRY,
+            "/org/a11y/atspi/registry",
+            REGISTRY,
+            "RegisterEvent",
+            &("object:state-changed:focused", Vec::<&str>::new(), ""),
+        )
+        .is_ok()
     }
 
-    pub(crate) fn focus(&mut self) -> Result<Focus, String> {
+    fn states(&self, obj: &ObjRef) -> Result<Vec<u32>, &'static str> {
+        self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetState", &())
+            .map_err(|_| "AT-SPI state unavailable")
+    }
+
+    fn accessible_children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, &'static str> {
+        let children = self.children(obj).map_err(|_| "AT-SPI children unavailable")?;
+        if children.iter().any(|child| child.path == "/org/a11y/atspi/null") {
+            return Err("incomplete tree; enable browser accessibility");
+        }
+        Ok(children)
+    }
+
+    pub(crate) fn focus(&mut self) -> Result<Focus, &'static str> {
         use crate::atspi::{has_state, state};
         const ACTIVE: u32 = 1;
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         let mut active = None;
-        for app in self.apps()? {
-            for window in self.children(&app)? {
+        for app in self.apps().map_err(|_| "AT-SPI registry unavailable")? {
+            for window in self.accessible_children(&app)? {
                 if std::time::Instant::now() >= deadline {
-                    return Err("focus lookup timed out".into());
+                    return Err("window lookup timed out");
                 }
                 if has_state(&self.states(&window)?, ACTIVE) && active.replace(window).is_some() {
-                    return Err("ambiguous active window".into());
+                    return Err("multiple active windows");
                 }
             }
         }
-        let window = active.ok_or("no active window")?;
+        let window = active.ok_or(NO_WINDOW)?;
         let mut stack = vec![window.clone()];
         let mut seen = std::collections::HashSet::new();
         let mut focused = None;
         while let Some(obj) = stack.pop() {
             if seen.len() >= 4096 || std::time::Instant::now() >= deadline {
-                return Err("focus lookup limit".into());
+                return Err("focus lookup limit; try a simpler window");
             }
             if !seen.insert(obj.clone()) {
                 continue;
             }
             let states = self.states(&obj)?;
             if has_state(&states, state::FOCUSED) && focused.replace(obj.clone()).is_some() {
-                return Err("ambiguous focus".into());
+                return Err("multiple focused objects");
             }
-            stack.extend(self.children(&obj)?);
+            stack.extend(self.accessible_children(&obj)?);
         }
-        let object = focused.ok_or("no focus")?;
-        let role = self.call(&object.bus, &object.path, ACCESSIBLE, "GetRole", &())?;
+        let object = focused.ok_or("no focused object; focus the intended control")?;
+        let role = self.focus_role(&object)?;
         let focus = Focus { window, object, role };
         self.check_focus(&focus)?;
         Ok(focus)
     }
 
-    pub(crate) fn check_focus(&self, focus: &Focus) -> Result<(), String> {
+    fn focus_role(&self, obj: &ObjRef) -> Result<u32, &'static str> {
+        self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetRole", &())
+            .map_err(|_| "target role unavailable")
+    }
+
+    pub(crate) fn check_focus(&self, focus: &Focus) -> Result<(), &'static str> {
         use crate::atspi::{has_state, state};
-        let obj = &focus.object;
-        let role: u32 = self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetRole", &())?;
-        if role == focus.role
-            && has_state(&self.states(&focus.window)?, 1)
-            && has_state(&self.states(obj)?, state::FOCUSED)
-        {
-            Ok(())
-        } else {
-            Err("focus changed".into())
+        if self.focus_role(&focus.object)? != focus.role {
+            return Err("target role changed");
         }
+        if !has_state(&self.states(&focus.window)?, 1) {
+            return Err(INACTIVE);
+        }
+        if !has_state(&self.states(&focus.object)?, state::FOCUSED) {
+            return Err(UNFOCUSED);
+        }
+        Ok(())
     }
 }
+
+pub(crate) const NO_WINDOW: &str = "no active window; check app accessibility";
+pub(crate) const INACTIVE: &str = "original window inactive";
+pub(crate) const UNFOCUSED: &str = "original control unfocused";
