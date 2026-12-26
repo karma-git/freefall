@@ -177,6 +177,10 @@ pub type OpenHandler = Box<dyn FnMut(&str) -> Result<OpenOutcome, String>>;
 /// Interactive confirmation callback for high-risk brain requests (`confirm.request`).
 pub type ConfirmHandler = Box<dyn FnMut(&str) -> bool>;
 
+/// A one-shot check performed again when the approved command arrives.
+pub type FocusCheck = Box<dyn FnOnce() -> Result<(), String>>;
+pub type GuardedConfirm = fn(&ConfirmRequest, &mut dyn FnMut() -> bool) -> Result<FocusCheck, String>;
+
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 
@@ -246,6 +250,8 @@ pub struct Client<T: Transport> {
     opener: Option<OpenHandler>,
     /// Optional interactive confirmation handler for `confirm.request`.
     confirm_handler: Option<ConfirmHandler>,
+    pub guarded_confirm: Option<GuardedConfirm>,
+    approval: Option<(String, String, FocusCheck)>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -288,6 +294,8 @@ impl<T: Transport> Client<T> {
             secure_focus: false,
             opener: None,
             confirm_handler: None,
+            guarded_confirm: None,
+            approval: None,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -572,14 +580,44 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
-                let approved = !self.stopped
-                    && match self.confirm_handler.as_mut() {
+                self.approval = None;
+                let approved = if self.stopped {
+                    false
+                } else if let Some(ask) = self.guarded_confirm {
+                    // Drain dialog clicks while idle. The normal arbiter still
+                    // handles Escape twice, the stop file and monitor failure.
+                    let id = r.cmd_id.clone().filter(|id| !id.is_empty());
+                    if let Some(id) = id {
+                        match ask(r, &mut || {
+                            self.keep_alive(Duration::from_millis(1));
+                            matches!(self.unread.back(), Some(Ok(Incoming::Closed)) | Some(Err(_)))
+                                || !matches!(self.poll_user(), Ok(Decision::Ignore))
+                                || self.stopped
+                        }) {
+                            Ok(check) => {
+                                self.approval = Some((id, r.summary.clone(), check));
+                                true
+                            }
+                            Err(reason) => {
+                                self.log.push(reason);
+                                false
+                            }
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    match self.confirm_handler.as_mut() {
                         Some(ask) => ask(&r.summary),
                         None => self.cfg.confirm == ConfirmPolicy::Approve,
-                    };
-                // The summary is the line asked about: a typed value prints as its length.
-                self.log
-                    .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
+                    }
+                };
+                if self.guarded_confirm.is_some() {
+                    self.log.push(format!("confirm {approved}: desktop dialog"));
+                } else {
+                    self.log
+                        .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
+                }
                 self.send(
                     ev::CONFIRM_REPLY,
                     &ConfirmReply {
@@ -635,8 +673,10 @@ impl<T: Transport> Client<T> {
                 self.wake = None;
             }
             let result = self.execute(&c);
-            self.finished.push(result);
-            self.queue.pop_front();
+            // poll_user can have drained and NACKed the queue during verification.
+            if self.queue.pop_front().is_some() {
+                self.finished.push(result);
+            }
         }
         self.send_results()
     }
@@ -674,6 +714,22 @@ impl<T: Transport> Client<T> {
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
+        }
+        let approval = self.approval.take();
+        if self.guarded_confirm.is_some() && c.confirmed == Some(true) {
+            let (id, summary, check) = approval.ok_or("missing local confirmation")?;
+            if id != c.cmd_id
+                || !summary
+                    .strip_prefix(&c.line)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(" ("))
+            {
+                return Err("confirmation does not match command".into());
+            }
+            check()?;
+            // A stop or takeover may have arrived during the D-Bus round trips.
+            if self.poll_user()? != Decision::Ignore {
+                return Err("interrupted during confirmation".into());
+            }
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
         if !line.posts_input() {
@@ -998,6 +1054,7 @@ impl<T: Transport> Client<T> {
             Decision::Ignore => return Ok(d),
             Decision::Interrupt => NackScope::UserInput,
             Decision::KillAll => {
+                self.approval = None;
                 self.stopped = true;
                 NackScope::Escape
             }

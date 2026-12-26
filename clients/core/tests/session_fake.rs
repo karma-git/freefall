@@ -1576,3 +1576,55 @@ fn pointer_lines_on_an_expired_frame_fail_closed() {
     );
     assert_eq!(r[0]["ok"], json!(true), "{r:?}");
 }
+
+#[test]
+fn guarded_fullscreen_retry_is_local_single_use_and_focus_bound() {
+    for case in ["allow", "deny", "changed", "different-id", "different-line", "stop"] {
+        let (mut c, mut brain, h) = session_with(Mode::Drive, false, |cfg| cfg.drive_consent = true);
+        c.guarded_confirm = Some(|r, stopped| {
+            if stopped() || r.confirm_id == "deny" {
+                return Err("cancelled".into());
+            }
+            let changed = r.confirm_id == "changed";
+            Ok(Box::new(
+                move || if changed { Err("focus changed".into()) } else { Ok(()) },
+            ))
+        });
+        c.capture_once().unwrap();
+        brain.expect("media");
+        brain.expect("media.frame.meta");
+        let line = r#"type "fixture""#;
+        let cmd = |id: &str, text: &str, confirmed| json!([{"cmd_id":id,"line":text,"frame_seq":1,"mode":"drive","confirmed":confirmed}]);
+        let result = command(&mut brain, &mut c, cmd("first", line, false));
+        assert_eq!(result[0]["error"], "secure_field");
+        let kind = if case == "stop" {
+            UserEventKind::KeyDown { escape: true }
+        } else {
+            UserEventKind::MouseDown
+        };
+        let mut events = Some(vec![UserEvent { kind, tag: 0, t: 1.0 }; 2]);
+        c.set_user_monitor(Box::new(move || events.take().unwrap_or_default()));
+        brain.say("confirm.request",json!({"summary":format!("{line} (always asks: credentials)"),"confirm_id":case,"cmd_id":"retry","countdown_s":60}));
+        c.pump(T).unwrap();
+        assert!(h.posted.borrow().is_empty());
+        assert!(!c.log.iter().any(|s| s.contains("fixture")));
+        if case == "stop" {
+            assert!(c.stopped());
+            continue;
+        }
+        assert_eq!(brain.expect("confirm.reply")["approved"], case != "deny");
+        let id = if case == "different-id" { "other" } else { "retry" };
+        let text = if case == "different-line" {
+            r#"type "changed""#
+        } else {
+            line
+        };
+        let result = command(&mut brain, &mut c, cmd(id, text, true));
+        assert_eq!(result[0]["ok"], case == "allow", "{case} {result:?}");
+        let posts = h.posted.borrow().len();
+        assert_eq!(posts > 0, case == "allow");
+        let replay = command(&mut brain, &mut c, cmd("retry", line, true));
+        assert_eq!(replay[0]["ok"], false);
+        assert_eq!(posts, h.posted.borrow().len());
+    }
+}

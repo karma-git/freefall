@@ -37,19 +37,32 @@ pub struct DbusSource {
 impl DbusSource {
     /// Connect to the accessibility bus (its address comes from the session
     /// bus), turning toolkit accessibility on for apps that wait for it.
-    /// Called only for Private mode (an element table of the bound target);
-    /// full-screen sessions never connect, so they never switch it on.
     pub fn connect() -> Result<DbusSource, String> {
-        let session = Connection::session().map_err(e)?;
+        Self::open_bus(true)
+    }
+
+    /// Full-screen prompts must not change the desktop accessibility setting.
+    pub(crate) fn for_confirmation() -> Result<DbusSource, String> {
+        Self::open_bus(false)
+    }
+
+    fn open_bus(enable: bool) -> Result<DbusSource, String> {
+        let session = zbus::blocking::connection::Builder::session()
+            .map_err(e)?
+            .method_timeout(CALL_TIMEOUT)
+            .build()
+            .map_err(e)?;
         // org.a11y.Status.IsEnabled = true: GTK4 and Qt only expose their
         // trees once an assistive technology is announced. Best effort.
-        let _ = session.call_method(
-            Some("org.a11y.Bus"),
-            "/org/a11y/bus",
-            Some("org.freedesktop.DBus.Properties"),
-            "Set",
-            &("org.a11y.Status", "IsEnabled", Value::from(true)),
-        );
+        if enable {
+            let _ = session.call_method(
+                Some("org.a11y.Bus"),
+                "/org/a11y/bus",
+                Some("org.freedesktop.DBus.Properties"),
+                "Set",
+                &("org.a11y.Status", "IsEnabled", Value::from(true)),
+            );
+        }
         let address: String = session
             .call_method(
                 Some("org.a11y.Bus"),
@@ -209,6 +222,73 @@ impl Source for DbusSource {
             Ok(())
         } else {
             Err("bad_command: the field refused the text".into())
+        }
+    }
+}
+
+/// Identity on one live bus. No text, labels, descriptions or values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Focus {
+    window: ObjRef,
+    object: ObjRef,
+    role: u32,
+}
+
+impl DbusSource {
+    fn states(&self, obj: &ObjRef) -> Result<Vec<u32>, String> {
+        self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetState", &())
+    }
+
+    pub(crate) fn focus(&mut self) -> Result<Focus, String> {
+        use crate::atspi::{has_state, state};
+        const ACTIVE: u32 = 1;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut active = None;
+        for app in self.apps()? {
+            for window in self.children(&app)? {
+                if std::time::Instant::now() >= deadline {
+                    return Err("focus lookup timed out".into());
+                }
+                if has_state(&self.states(&window)?, ACTIVE) && active.replace(window).is_some() {
+                    return Err("ambiguous active window".into());
+                }
+            }
+        }
+        let window = active.ok_or("no active window")?;
+        let mut stack = vec![window.clone()];
+        let mut seen = std::collections::HashSet::new();
+        let mut focused = None;
+        while let Some(obj) = stack.pop() {
+            if seen.len() >= 4096 || std::time::Instant::now() >= deadline {
+                return Err("focus lookup limit".into());
+            }
+            if !seen.insert(obj.clone()) {
+                continue;
+            }
+            let states = self.states(&obj)?;
+            if has_state(&states, state::FOCUSED) && focused.replace(obj.clone()).is_some() {
+                return Err("ambiguous focus".into());
+            }
+            stack.extend(self.children(&obj)?);
+        }
+        let object = focused.ok_or("no focus")?;
+        let role = self.call(&object.bus, &object.path, ACCESSIBLE, "GetRole", &())?;
+        let focus = Focus { window, object, role };
+        self.check_focus(&focus)?;
+        Ok(focus)
+    }
+
+    pub(crate) fn check_focus(&self, focus: &Focus) -> Result<(), String> {
+        use crate::atspi::{has_state, state};
+        let obj = &focus.object;
+        let role: u32 = self.call(&obj.bus, &obj.path, ACCESSIBLE, "GetRole", &())?;
+        if role == focus.role
+            && has_state(&self.states(&focus.window)?, 1)
+            && has_state(&self.states(obj)?, state::FOCUSED)
+        {
+            Ok(())
+        } else {
+            Err("focus changed".into())
         }
     }
 }

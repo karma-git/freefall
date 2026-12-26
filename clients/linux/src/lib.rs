@@ -21,7 +21,7 @@
 //!   again for every bus name met while walking. Background mode acts through
 //!   Action, EditableText and Component.GrabFocus, never the pointer. Password
 //!   text is never read: the field is listed by role and frame only, and only
-//!   focused by element. Full-screen sessions do not touch AT-SPI at all.
+//!   focused by element. Full-screen GUI confirmations use only focus metadata.
 //!
 //! `platform: "linux"` in session.create comes from the client name (core
 //! `platform_of`). User input reaches the session through the core runner's
@@ -49,6 +49,8 @@ pub mod windows;
 
 #[cfg(target_os = "linux")]
 pub mod atspi_dbus;
+#[cfg(target_os = "linux")]
+mod confirm;
 #[cfg(target_os = "linux")]
 pub mod evdev;
 #[cfg(target_os = "linux")]
@@ -435,6 +437,10 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         drive_consent,
         opener: Some(Box::new(linux_open)),
         confirm: Some(Box::new(confirm_action)),
+        #[cfg(target_os = "linux")]
+        guarded_confirm: (!std::io::IsTerminal::is_terminal(&std::io::stdin())).then_some(confirm::ask),
+        #[cfg(not(target_os = "linux"))]
+        guarded_confirm: None,
     };
     runner::run_with_options(CLIENT_NAME, a, real.backends, hooks, options, output)
 }
@@ -582,8 +588,7 @@ mod linux {
         let (keys_monitor, tx) = ChannelMonitor::new();
         let mut stops = StopMethods::default();
         let mut monitors = Vec::new();
-        // AT-SPI only in Private mode: full screen reads no app's tree, so it
-        // neither connects to the accessibility bus nor turns it on.
+        // Only Private mode builds element tables. GUI approval checks focus separately.
         let mut atspi = match private {
             Some(_) => Some(
                 atspi_dbus::DbusSource::connect()
@@ -698,9 +703,9 @@ mod linux {
                                 stops.esc_twice = true;
                                 monitors.push(keys_monitor);
                             }
-                            Err(evdev_err) => stops.missing.push(format!(
-                                "the stop shortcut: {portal_err}; evdev fallback: {evdev_err}"
-                            )),
+                            Err(evdev_err) => stops
+                                .missing
+                                .push(format!("the stop shortcut: {portal_err}; evdev fallback: {evdev_err}")),
                         },
                     }
                 }

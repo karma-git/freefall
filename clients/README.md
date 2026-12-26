@@ -33,16 +33,29 @@ cargo run --manifest-path clients/Cargo.toml -p freefall-linux -- --fake --text 
 
 Modes: dry-run (the default), background (needs `--private`: it acts only on
 the bound app), guide (explain, point and draw; the client refuses every
-acting command itself) and drive (needs the app's consent flow, so the
-headless binaries refuse it).
+acting command itself) and Drive (requires explicit consent on Linux).
 
 ## Linux client
 
 ```
-freefall-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME|pid:N]
+freefall-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME|pid:N]
                [--max-width N]
 freefall-linux stop     stop the running client (see "Stop on any desktop")
 ```
+
+On Linux, `--yes` covers initial consent only. With a terminal, action
+confirmations still use stdin. Without a terminal (including Vicinae Drive),
+install Zenity at `/usr/bin/zenity` and enable AT-SPI support in the target
+application. **Разрешить** approves one action. **Отклонить** is the default.
+The prompt hides typed text. Closing it, stopping the agent, losing focus or
+running out of time denies the action. The 60-second Brain deadline includes
+setup and focus checks. `FREEFALL_CONFIRM_TIMEOUT_S` can shorten it.
+
+Full-screen typing still treats the field as unknown. For desktop prompts
+only, the client uses AT-SPI object references, roles and states to identify
+the active window and focused object before asking, after dismissal and
+before retrying. It never requests their text or names. An unavailable or
+ambiguous target blocks the action. Check the run log for the reason.
 
 Screenshots are scaled down by a whole factor to at most 1920 px wide.
 `--max-width N` (320 to 7680) sets another cap. A vision model on this
@@ -57,7 +70,7 @@ names this flag.
 | Full screen (default) | root window, RandR monitors | ScreenCast portal, monitor source, PipeWire (`pipewire` feature) |
 | Private mode (fail closed) | the target's own window pixmaps (Composite) on a black frame; windows by `_NET_WM_PID` plus /proc start time; a window shows only after Damage reports the app redrew all of it since its pixmap was made (first redirect, map, resize) | ScreenCast portal, window source (the compositor streams that one window) |
 | Password manager windows (desktop apps) | the visible part blacked out of every frame, full screen and Private mode, by /proc name, executable or WM_CLASS, and the KDE wallet daemon's "KDE Wallet" and Seahorse's "Passwords and Keys" by exact WM_NAME (`privacy::is_password_manager`); a managed, non-32-bit window above covers it (`privacy::visible_vaults`); the list is read before and after each grab; `--show-password-managers` turns it off | not hidden: the portal hands over finished frames and lists no windows |
-| Accessibility (Private mode only) | AT-SPI over zbus, only connections whose pid (and start time) is the target, checked again for every bus name met while walking; password text never read (listed by role and frame only); full-screen runs never touch AT-SPI | same |
+| Element tables (Private mode only) | AT-SPI over zbus, only connections whose pid (and start time) is the target, checked again for every bus name met while walking; password text never read (listed by role and frame only); full-screen prompts only check focus as described above | same |
 | Background mode | AT-SPI Action (a press-like action only, never "action 0"), EditableText, Component.GrabFocus; pointer and keyboard untouched; coordinate input refused | same |
 | Drive mode | XTest (refused while the user holds a modifier; the agent's own held keys do not count) | RemoteDesktop portal; in Private mode pointer points are relative to the picked window |
 | Esc twice | XInput2 raw events; XTest input is tagged as the agent's | GlobalShortcuts portal stop shortcut (default Super+Esc), stops everything at once; counts only when the compositor reports the keys it bound |
