@@ -1628,3 +1628,72 @@ fn guarded_fullscreen_retry_is_local_single_use_and_focus_bound() {
         assert_eq!(posts, h.posted.borrow().len());
     }
 }
+
+#[test]
+fn fullscreen_search_is_one_shot_and_stops_on_focus_change() {
+    for case in [
+        "ok", "replaced", "partial", "mismatch", "code", "secret", "submit", "unknown", "request", "expired",
+    ] {
+        let (mut c, mut brain, h) = session_with(Mode::Drive, false, |cfg| cfg.drive_consent = true);
+        // Model the state after the owner handshake (covered in runner).
+        c.cfg.owner_token = Some("test".into());
+        c.search_probe = Some(match case {
+            "unknown" => || None,
+            "replaced" => || Some(Box::new(|_| false)),
+            "partial" => || Some(Box::new(|i| i == 0)),
+            _ => || Some(Box::new(|_| true)),
+        });
+        c.capture_once().unwrap();
+        brain.expect("media");
+        brain.expect("media.frame.meta");
+        brain.say("ax.query", json!({"query_id":"search_test"}));
+        c.pump(T).unwrap();
+        assert_eq!(
+            brain.expect("ax.result"),
+            json!({"query_id":"search_test","elements":[],"search_ready":case!="unknown"})
+        );
+        if case == "request" {
+            for reason in ["credentials", "private-label"] {
+                brain.say("confirm.request",json!({"summary":"type private-text (private-url)","reason_code":reason,"confirm_id":"q","cmd_id":"c","countdown_s":60}));
+                c.pump(T).unwrap();
+                assert_eq!(brain.expect("confirm.reply")["approved"], false);
+            }
+            assert!(
+                c.log
+                    .iter()
+                    .any(|s| s == "confirm #1 action=type reason=credentials approved=false")
+            );
+            assert!(
+                c.log
+                    .iter()
+                    .any(|s| s == "confirm #2 action=type reason=unspecified approved=false")
+            );
+            assert!(!c.log.iter().any(|s| s.contains("private")));
+        }
+        let line = match case {
+            "code" => r#"type "123456""#,
+            "secret" => r#"type "private""#,
+            "submit" => r#"type "weather\n""#,
+            _ => r#"type "weather today""#,
+        };
+        let key = if case == "mismatch" {
+            "search_other"
+        } else {
+            "search_test"
+        };
+        let seq = if case == "expired" { 7 } else { 1 };
+        let cmd = |id: &str| json!([{"cmd_id":id,"frame_seq":seq,"line":line,"mode":"drive","search_query":key}]);
+        let result = command(&mut brain, &mut c, cmd("first"));
+        assert_eq!(result[0]["ok"], case == "ok", "{case} {result:?}");
+        assert_eq!(command(&mut brain, &mut c, cmd("again"))[0]["ok"], false);
+        assert_eq!(
+            h.posted.borrow().len(),
+            match case {
+                "ok" => 13,
+                "partial" => 1,
+                _ => 0,
+            },
+            "{case}"
+        );
+    }
+}

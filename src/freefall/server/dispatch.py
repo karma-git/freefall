@@ -6,6 +6,7 @@ import math
 import os
 import uuid
 from contextlib import suppress
+from dataclasses import replace
 from io import BytesIO
 
 from PIL import Image
@@ -13,7 +14,7 @@ from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.events import sync_held
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import NO_ACKNOWLEDGEMENT, STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import NO_ACKNOWLEDGEMENT, STOPPED_BEFORE_SEND, SECURE_FOCUS_REASON, UNVERIFIED_TEXT_REASON, Brain
 from ..clock import ActionTiming
 from ..commands import (
     COORD_VERBS,
@@ -28,7 +29,7 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside, always_ask_category, fast_name_ok
 from ..tasks.routines import Recording
 
 
@@ -129,6 +130,29 @@ def _reported_name(name: str) -> str:
     return _unside(normalize_key(k) or k)
 
 
+def confirmation_reason(v):
+    """Fixed wire codes only. A verdict may quote untrusted labels or a task."""
+    if v.reason == UNVERIFIED_TEXT_REASON:
+        return "unverified_text"
+    if v.reason == SECURE_FOCUS_REASON:
+        return "secure_or_unknown"
+    if v.reason == "the focused element is unknown":
+        return "unknown_focus"
+    for category in ("credentials", "signature", "payment"):
+        if v.reason.startswith("always asks: " + category):
+            return category
+    for prefix, code in (
+        ("sends again:", "repeat_send"),
+        ("risk ", "risk_threshold"),
+        ("no usable risk score:", "risk_unavailable"),
+        ("target is ", "target"),
+        ("the focused element", "target"),
+    ):
+        if v.reason.startswith(prefix):
+            return code
+    return "mandatory" if v.force else "policy"
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -200,6 +224,7 @@ class WireGate(SafetyGate):
             "confirm.request",
             60,
             confirm_id=key,
+            reason_code=confirmation_reason(verdict),
             cmd_id=s.cmd_id,
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
             countdown_s=60,
@@ -207,9 +232,65 @@ class WireGate(SafetyGate):
         await s.label("Working")
         return approved is True
 
-    async def finalize(self, cmd, v):
-        v = self.ordered_verdict(cmd, v)
+    def can_probe(self):
         s = self.s
+        return (
+            s.mode == "drive"
+            and getattr(s, "platform", None) == "linux"
+            and getattr(s, "owner", False)
+            and not s.target_app
+            and "linux.search.v1" in s.capabilities
+        )
+
+    async def assess(self, cmd, frame=None, context="", *args, **kwargs):
+        v = await super().assess(cmd, frame, context, *args, **kwargs)
+        # Even public words could form a passphrase in a sensitive task.
+        if cmd.verb == "type" and self.can_probe() and not v.force and v.action != "deny":
+            if category := always_ask_category(context):
+                return replace(v, action="confirm", force=True, reason=f"always asks: {category}: sensitive context")
+        return v
+
+    async def search_binding(self, cmd, v):
+        """Resolve only a missing focus floor, before any consent request.
+        The Linux client pins the object locally and independently restricts
+        text to public topics. No AX table or app details leave the desktop.
+        """
+        s = self.s
+        if not (
+            cmd.verb == "type"
+            and not v.force
+            and not v.confirmed
+            and (
+                (v.action == "allow" and not v.reason)
+                or (v.action == "confirm" and v.reason == "the focused element is unknown")
+            )
+            and v.risk is not None
+            and 0 <= v.risk < self.threshold
+            and self.can_probe()
+        ):
+            return None
+        text = cmd.args["text"]
+        if not 1 <= len(text) <= 48 or not fast_name_ok(text) or always_ask_category(text) or self.text_rules(text):
+            return None
+        # The capability attests exactly this class of field. Apply the
+        # existing element rules as well as the original pixel-line risk.
+        field = {"role": "AXSearchField", "title": "Search"}
+        edit = Command("el_type", {"text": text, "element": field}, cmd.raw)
+        if not self.fast_allow(edit) or self.always_ask(edit):
+            return None
+        key = "search_" + uuid.uuid4().hex
+        result = await s.request(key, "ax.query", 6, query_id=key)
+        if isinstance(result, dict) and result.get("search_ready") is True and self.fast_allow(edit):
+            return key
+        return None
+
+    async def finalize(self, cmd, v):
+        s = self.s
+        s.search_edit = None
+        key = await self.search_binding(cmd, v)
+        if key:
+            v = replace(v, action="allow", reason="")
+        v = self.ordered_verdict(cmd, v)
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -217,7 +298,10 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        final = await super().finalize(cmd, v)
+        if key and final.action == "allow" and not final.confirmed and not final.reason:
+            s.search_edit = (s.cmd_id, cmd.raw, key)
+        return final
 
 
 class DryRunOnly(ValueError):
@@ -359,6 +443,11 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
+        binding = getattr(s, "search_edit", None)
+        if binding:
+            s.search_edit = None
+            if binding[:2] == (s.cmd_id, cmd.raw) and not cmd.args.get("confirmed"):
+                item["search_query"] = binding[2]
         if cmd.args.get("confirmed"):
             # The user said yes to this line: the client types into a
             # password field only then.

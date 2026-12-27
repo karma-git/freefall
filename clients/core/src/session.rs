@@ -179,6 +179,51 @@ pub type ConfirmHandler = Box<dyn FnMut(&str) -> bool>;
 
 /// A one-shot check performed again when the approved command arrives.
 pub type FocusCheck = Box<dyn FnOnce() -> Result<(), String>>;
+pub type SearchCheck = Box<dyn FnMut(usize) -> bool>;
+pub type SearchProbe = fn() -> Option<SearchCheck>;
+
+pub fn confirmation_action(summary: &str) -> &'static str {
+    let verb = summary.split_whitespace().next().unwrap_or("").trim_end_matches(':');
+    match verb.to_ascii_lowercase().as_str() {
+        "type" | "write" => "type",
+        "press" | "key" | "keypress" | "hotkey" => "press",
+        "hold" => "hold",
+        "click" | "rightclick" | "right_click" => "click",
+        "double" | "doubleclick" | "double_click" | "dblclick" => "double",
+        "drag" => "drag",
+        "scroll" => "scroll",
+        "open" => "open",
+        _ => "other",
+    }
+}
+
+fn confirmation_reason(code: Option<&str>) -> &str {
+    match code {
+        Some(
+            reason @ ("unverified_text" | "secure_or_unknown" | "unknown_focus" | "credentials" | "payment"
+            | "signature" | "repeat_send" | "risk_threshold" | "risk_unavailable" | "target" | "mandatory"
+            | "policy"),
+        ) => reason,
+        _ => "unspecified",
+    }
+}
+
+// Free-form prose, names, arbitrary codes and identifiers aren't provably
+// public. Limit unprompted keyboard input to short, public topic queries.
+fn public_search(text: &str) -> bool {
+    const TOPICS: &str = "
+        weather forecast today tomorrow news music jazz classical rock piano guitar live
+        concert video videos tutorial tutorials cooking recipes cats dogs kittens nature
+        space science history travel sports football highlights maps linux rust python
+        programming documentation examples погода прогноз сегодня завтра новости музыка
+        джаз концерт видео рецепты коты кошки собаки природа космос наука история
+        путешествия спорт футбол карты программирование";
+    (1..=3).contains(&text.split(' ').count())
+        && text
+            .split(' ')
+            .all(|word| TOPICS.split_whitespace().any(|topic| topic == word))
+}
+
 pub type GuardedConfirm = fn(&ConfirmRequest, &mut dyn FnMut() -> bool) -> Result<FocusCheck, String>;
 
 const KEEP_FRAMES: usize = 16;
@@ -250,6 +295,9 @@ pub struct Client<T: Transport> {
     opener: Option<OpenHandler>,
     /// Optional interactive confirmation handler for `confirm.request`.
     confirm_handler: Option<ConfirmHandler>,
+    pub search_probe: Option<SearchProbe>,
+    search: Option<(String, SearchCheck)>,
+    prompts: usize,
     pub guarded_confirm: Option<GuardedConfirm>,
     approval: Option<(String, String, FocusCheck)>,
     /// Local-only notes (never sent to the brain or a model).
@@ -294,6 +342,9 @@ impl<T: Transport> Client<T> {
             secure_focus: false,
             opener: None,
             confirm_handler: None,
+            search_probe: None,
+            search: None,
+            prompts: 0,
             guarded_confirm: None,
             approval: None,
             log: Vec::new(),
@@ -340,6 +391,14 @@ impl<T: Transport> Client<T> {
         self.cfg.scope.binding()
     }
 
+    fn supports_search(&self) -> bool {
+        self.cfg.owner_token.is_some()
+            && self.cfg.mode == Mode::Drive
+            && self.cfg.drive_consent
+            && matches!(self.cfg.scope, CaptureScope::FullScreen { .. })
+            && self.search_probe.is_some()
+    }
+
     /// Send `session.create` and wait for `session.created`.
     pub fn start(&mut self, timeout: Duration) -> Result<SessionCreated, String> {
         let mut modes = vec![Mode::DryRun];
@@ -351,6 +410,9 @@ impl<T: Transport> Client<T> {
             CaptureScope::FullScreen { .. } => None,
         };
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
+        if self.supports_search() {
+            capabilities.push("linux.search.v1".into());
+        }
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
@@ -580,7 +642,9 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
+                self.search = None;
                 self.approval = None;
+                self.prompts += 1;
                 let approved = if self.stopped {
                     false
                 } else if let Some(ask) = self.guarded_confirm {
@@ -612,12 +676,12 @@ impl<T: Transport> Client<T> {
                         None => self.cfg.confirm == ConfirmPolicy::Approve,
                     }
                 };
-                if self.guarded_confirm.is_some() {
-                    self.log.push(format!("confirm {approved}: desktop dialog"));
-                } else {
-                    self.log
-                        .push(without_typed_text(&format!("confirm {:?}: {}", approved, r.summary)));
-                }
+                self.log.push(format!(
+                    "confirm #{} action={} reason={} approved={approved}",
+                    self.prompts,
+                    confirmation_action(&r.summary),
+                    confirmation_reason(r.reason_code.as_deref())
+                ));
                 self.send(
                     ev::CONFIRM_REPLY,
                     &ConfirmReply {
@@ -627,6 +691,20 @@ impl<T: Transport> Client<T> {
                 )?;
             }
             BrainEvent::AxQuery(q) => {
+                self.search = None;
+                if q.query_id.starts_with("search_") && self.supports_search() {
+                    if self.approval.is_none() && !self.stopped && self.b.input.held().is_empty() && !self.secure_focus
+                    {
+                        self.search = self
+                            .search_probe
+                            .and_then(|probe| probe())
+                            .map(|check| (q.query_id.clone(), check));
+                    }
+                    return self.send(
+                        ev::AX_RESULT,
+                        &json!({"query_id":q.query_id,"elements":[],"search_ready":self.search.is_some()}),
+                    );
+                }
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
                     (Some(target), Some(m)) => {
@@ -715,7 +793,11 @@ impl<T: Transport> Client<T> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
         }
+        let search = self.search.take();
         let approval = self.approval.take();
+        if c.search_query.is_some() && (approval.is_some() || c.confirmed == Some(true)) {
+            return Err("invalid search confirmation".into());
+        }
         if self.guarded_confirm.is_some() && c.confirmed == Some(true) {
             let (id, summary, check) = approval.ok_or("missing local confirmation")?;
             if id != c.cmd_id
@@ -786,6 +868,37 @@ impl<T: Transport> Client<T> {
             .frame_seq
             .or(c.seq)
             .is_some_and(|seq| self.frames.iter().any(|(s, _)| *s == seq));
+        if let Some(key) = &c.search_query {
+            let (id, mut check) = search.ok_or("search binding unavailable")?;
+            let Line::Type { text } = &line else {
+                return Err("invalid search action".into());
+            };
+            if !self.supports_search()
+                || !frame_retained
+                || key != &id
+                || self.secure_focus
+                || !self.b.input.held().is_empty()
+            {
+                return Err("invalid search binding".into());
+            }
+            if !public_search(text) {
+                return Err("secure_field: unverified_text".into());
+            }
+            // Chrome exposes Text but not EditableText. Revalidate before
+            // each key pair. Never retry a partially posted line on failure.
+            let mut via = "";
+            for (offset, ch) in text.chars().enumerate() {
+                if !check(offset) || self.poll_user()? != Decision::Ignore || self.stopped {
+                    return Err("search focus or field changed; input stopped".into());
+                }
+                via = self.post(&c.cmd_id, &[plan::PlannedEvent::Unicode { text: ch.to_string() }], None)?;
+            }
+            // Keep the focus subscription alive through the final edit.
+            if !check(text.chars().count()) {
+                return Err("search result unverified; input may have been posted".into());
+            }
+            return Ok(json!({"via":via}));
+        }
         if mapping.is_none()
             && !frame_retained
             && (leaves_field_then_types(&line) || (into_focused_field(&line) && self.types_into_secure()))
@@ -1054,6 +1167,7 @@ impl<T: Transport> Client<T> {
             Decision::Ignore => return Ok(d),
             Decision::Interrupt => NackScope::UserInput,
             Decision::KillAll => {
+                self.search = None;
                 self.approval = None;
                 self.stopped = true;
                 NackScope::Escape
@@ -1159,6 +1273,9 @@ mod tests {
             ))
             .unwrap();
         c.pump(Duration::from_millis(50)).unwrap();
-        assert_eq!(c.log.last().unwrap(), "confirm false: Submit form");
+        assert_eq!(
+            c.log.last().unwrap(),
+            "confirm #1 action=other reason=unspecified approved=false"
+        );
     }
 }

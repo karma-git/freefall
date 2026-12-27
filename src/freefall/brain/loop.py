@@ -194,6 +194,7 @@ TEXT_ROLES = {
 # A client refused a line with `secure_field`: the focus is a password field,
 # or the client could not read it (it fails closed).
 SECURE_FOCUS_REASON = "always asks: credentials: the focused field is a password field, or could not be read"
+UNVERIFIED_TEXT_REASON = "always asks: search text outside the public topic list"
 
 
 def typed_kind(reason: str | None) -> str:
@@ -2179,12 +2180,19 @@ class Brain:
             # the user, whatever the confirmations setting, then send the
             # line again with the yes.
             remember_typed(cmd.args.get("text"), "password")
-            self.print(f"  {cmd.raw}: the client says the focused field is or may be a password field, asking first")
+            unverified = res.error == "secure_field: unverified_text"
+            if unverified:
+                self.print("  search text outside the public topic list, asking first")
+            else:
+                self.print(
+                    f"  {cmd.raw}: the client says the focused field is or may be a password field, asking first"
+                )
             self._log("secure_field_ask", line=cmd.raw)
             self._secure_focus = True  # Space and Return there ask too
             self._restore_gate(held, typed_state)
             await self._start_retry(cmd, frame)
-            verdict = await self._finalize(cmd, Verdict("confirm", SECURE_FOCUS_REASON, force=True))
+            reason = UNVERIFIED_TEXT_REASON if unverified else SECURE_FOCUS_REASON
+            verdict = await self._finalize(cmd, Verdict("confirm", reason, force=True))
             timing.extra["verdict"] = verdict.action
             if verdict.action == "deny":
                 res = ExecResult(cmd, error=f"denied: {verdict.reason}")

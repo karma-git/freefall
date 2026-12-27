@@ -9,20 +9,7 @@ const FAILED: &str = "Zenity unavailable; check desktop session";
 const CANCEL: &str = "stopped or disconnected";
 const TIMEOUT: &str = "confirmation timed out";
 
-fn action(summary: &str) -> &'static str {
-    let verb = summary.split_whitespace().next().unwrap_or("").trim_end_matches(':');
-    match verb.to_ascii_lowercase().as_str() {
-        "type" | "write" => "type",
-        "press" | "key" | "keypress" | "hotkey" => "press",
-        "hold" => "hold",
-        "click" | "rightclick" | "right_click" => "click",
-        "double" | "doubleclick" | "double_click" | "dblclick" => "double",
-        "drag" => "drag",
-        "scroll" => "scroll",
-        "open" => "open",
-        _ => "other",
-    }
-}
+use freefall_client_core::session::confirmation_action as action;
 
 fn description(summary: &str) -> &'static str {
     match action(summary) {

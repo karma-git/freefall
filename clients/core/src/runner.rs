@@ -244,6 +244,7 @@ pub struct RunOptions {
     pub opener: Option<crate::session::OpenHandler>,
     /// Interactive confirmation callback for `confirm.request`.
     pub confirm: Option<crate::session::ConfirmHandler>,
+    pub search_probe: Option<crate::session::SearchProbe>,
     pub guarded_confirm: Option<crate::session::GuardedConfirm>,
 }
 
@@ -318,6 +319,7 @@ pub fn run_with_options(
         c.set_opener(opener);
     }
     c.guarded_confirm = options.guarded_confirm;
+    c.search_probe = options.search_probe;
     if let Some(confirm) = options.confirm {
         c.set_confirm_handler(confirm);
     }

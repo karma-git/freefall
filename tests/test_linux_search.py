@@ -1,0 +1,115 @@
+"""Owner Drive with a real wire gate, synthetic frames and no desktop."""
+
+import asyncio
+
+import pytest
+
+from brain_host import as_brain_host
+from test_server import ack, client, send, until
+from freefall.brain.loop import SECURE_FOCUS_REASON
+from freefall.safety.gate import Verdict
+from freefall.server.dispatch import confirmation_reason
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_fullscreen_search_probe(monkeypatch, ready):
+    as_brain_host(monkeypatch, "linux")
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0}')
+
+    async def go():
+        async with client("drive", drive_consent=True, platform="linux", capabilities=["linux.search.v1"]) as (ws, s):
+            line = 'type "weather today"'
+            work = asyncio.create_task(s.call("act", lines=[line]))
+            query = await until(ws, "ax.query")
+            key = query["query_id"]
+            assert key.startswith("search_") and len(query) == 1
+            await send(ws, "ax.result", query_id=key, elements=[], search_ready=ready)
+            if not ready:
+                question = await until(ws, "confirm.request")
+                assert question["reason_code"] == "unknown_focus"
+                await send(ws, "confirm.reply", confirm_id=question["confirm_id"], approved=True)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == line
+            if ready:
+                assert cmd["search_query"] == key and "confirmed" not in cmd
+            else:
+                assert "search_query" not in cmd and cmd["confirmed"] is True
+            await ack(ws, cmd)
+            assert await work == [line + " (ok)"]
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "risk,line,reason",
+    [
+        (4, 'type "weather today"', "risk_threshold"),
+        (0, "press return", "unknown_focus"),
+        (0, 'type "access code 123456"', "unknown_focus"),
+    ],
+)
+def test_no_search_override(monkeypatch, risk, line, reason):
+    as_brain_host(monkeypatch, "linux")
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": %d}' % risk)
+
+    async def go():
+        async with client("drive", drive_consent=True, platform="linux", capabilities=["linux.search.v1"]) as (ws, s):
+            work = asyncio.create_task(s.call("act", lines=[line]))
+            question = await until(ws, "confirm.request")
+            assert question["reason_code"] == reason
+            await send(ws, "confirm.reply", confirm_id=question["confirm_id"], approved=False)
+            await work
+
+    asyncio.run(go())
+
+
+def test_confirmation_codes_do_not_quote_untrusted_data():
+    assert confirmation_reason(Verdict("confirm", SECURE_FOCUS_REASON)) == "secure_or_unknown"
+    assert confirmation_reason(Verdict("confirm", "always asks: credentials: private")) == "credentials"
+    assert confirmation_reason(Verdict("confirm", "private", force=True)) == "mandatory"
+
+
+def test_unverified_text_retry_still_needs_explicit_consent(monkeypatch):
+    as_brain_host(monkeypatch, "linux")
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0}')
+
+    async def go():
+        async with client("drive", drive_consent=True, platform="linux", capabilities=["linux.search.v1"]) as (ws, s):
+            work = asyncio.create_task(s.call("act", lines=['type "weather report"']))
+            query = await until(ws, "ax.query")
+            await send(ws, "ax.result", **query, elements=[], search_ready=True)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["search_query"] == query["query_id"]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmd["cmd_id"], at=1, ok=False, error="secure_field: unverified_text")],
+            )
+            question = await until(ws, "confirm.request")
+            assert question["reason_code"] == "unverified_text"
+            await send(ws, "confirm.reply", confirm_id=question["confirm_id"], approved=True)
+            retry = (await until(ws, "computer.commands"))["cmds"][0]
+            assert retry["confirmed"] and "search_query" not in retry and retry["cmd_id"] != cmd["cmd_id"]
+            await ack(ws, retry)
+            await work
+
+    asyncio.run(go())
+
+
+def test_sensitive_context_cannot_use_public_words(monkeypatch):
+    from freefall.commands import parse_line
+    from freefall.decide.fake import FakeDecider
+    from freefall.server.dispatch import WireGate
+
+    as_brain_host(monkeypatch, "linux")
+
+    async def go():
+        async with client("drive", drive_consent=True, platform="linux", capabilities=["linux.search.v1"]) as (_, s):
+            gate = WireGate(s, FakeDecider({"risk": 0}))
+            cmd = parse_line('type "weather today"')
+            verdict = await gate.assess(cmd, context="Task: set a password")
+            assert verdict.force and verdict.action == "confirm"
+            assert confirmation_reason(verdict) == "credentials"
+            assert await gate.search_binding(cmd, verdict) is None
+
+    asyncio.run(go())

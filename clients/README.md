@@ -51,13 +51,34 @@ The prompt hides typed text. Closing it, stopping the agent, losing focus or
 running out of time denies the action. The 60-second Brain deadline includes
 setup and focus checks. `FREEFALL_CONFIRM_TIMEOUT_S` can shorten it.
 
-Full-screen typing still treats the field as unknown. For desktop prompts
-only, the client uses AT-SPI object references, roles and states to identify
+Full-screen Drive treats typing as unknown by default. An owner-verified
+Linux client and Brain supporting `linux.search.v1` can skip the prompt for
+one low-risk edit in an empty single-line HTML search input explicitly named
+`Search` or `Поиск`. Try `weather today` without Return. The client accepts
+one to three lowercase words from the public topic list in `public_search`
+in `core/src/session.rs`. Free-form text, codes, passwords, ambiguous controls
+and submission keep the normal safeguards. A high or missing risk score,
+sensitive context or an explicit confirmation never uses this shortcut.
+
+The Brain checks its element rules and asks for a one-use binding via
+`ax.query`. Only readiness and the query ID return. The client checks local
+AT-SPI metadata (including the label, description and character count,
+never field contents), the same active window and the same focused object
+before posting each character. Failure stops input, possibly after a prefix.
+Keyboard delivery and AT-SPI are not atomic. A site may react as you type.
+
+For desktop prompts the client uses AT-SPI object references, roles and states to identify
 the active window and focused object before asking, after dismissal and
 before retrying. It never requests their text or names. An unavailable or
 ambiguous target blocks the action. The client registers interest in focus
 events for the duration of the request without changing desktop settings.
 A focused control can be a button or another non-text object.
+
+Each prompt has a numbered log entry such as
+`confirm #1 action=type reason=unknown_focus approved=false`.
+`secure_or_unknown` covers the secure-field guard, `unverified_text` the
+topic restriction, and `unspecified` an older Brain or unknown code.
+No prompt summary or entered text is copied to that entry.
 
 The run log identifies the action and stage. `before dialog` means Zenity
 has not been launched. For a missing active window or incomplete tree,

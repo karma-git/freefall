@@ -438,6 +438,10 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         opener: Some(Box::new(linux_open)),
         confirm: Some(Box::new(confirm_action)),
         #[cfg(target_os = "linux")]
+        search_probe: Some(atspi_dbus::pin_search),
+        #[cfg(not(target_os = "linux"))]
+        search_probe: None,
+        #[cfg(target_os = "linux")]
         guarded_confirm: (!std::io::IsTerminal::is_terminal(&std::io::stdin())).then_some(confirm::ask),
         #[cfg(not(target_os = "linux"))]
         guarded_confirm: None,

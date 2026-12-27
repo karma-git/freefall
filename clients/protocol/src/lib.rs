@@ -394,6 +394,9 @@ pub struct WireCommand {
     /// types into a password field only with it (`secure_field` otherwise).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed: Option<bool>,
+    /// One-use binding to a Linux full-screen search probe, never user consent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_query: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -408,6 +411,8 @@ pub struct ConfirmRequest {
     pub confirm_id: String,
     #[serde(default)]
     pub cmd_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<String>,
     pub summary: String,
     pub countdown_s: f64,
 }
