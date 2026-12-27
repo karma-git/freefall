@@ -1638,11 +1638,15 @@ fn fullscreen_search_is_one_shot_and_stops_on_focus_change() {
         // Model the state after the owner handshake (covered in runner).
         c.cfg.owner_token = Some("test".into());
         c.search_probe = Some(match case {
-            "unknown" => || None,
-            "replaced" => || Some(Box::new(|_| false)),
-            "partial" => || Some(Box::new(|i| i == 0)),
-            _ => || Some(Box::new(|_| true)),
+            "unknown" => |_| None,
+            "replaced" => |_| Some(Box::new(|_| false)),
+            "partial" => |_| Some(Box::new(|i| i == 0)),
+            _ => |_| Some(Box::new(|_| true)),
         });
+        c.send_text(r#"search "weather today""#).unwrap();
+        brain.expect("input.text.append");
+        brain.say("computer.label.updated", json!({"label":"Listening"}));
+        c.pump(T).unwrap();
         c.capture_once().unwrap();
         brain.expect("media");
         brain.expect("media.frame.meta");
@@ -1650,7 +1654,7 @@ fn fullscreen_search_is_one_shot_and_stops_on_focus_change() {
         c.pump(T).unwrap();
         assert_eq!(
             brain.expect("ax.result"),
-            json!({"query_id":"search_test","elements":[],"search_ready":case!="unknown"})
+            json!({"query_id":"search_test","elements":[],"search_ready":case!="unknown","draft":false})
         );
         if case == "request" {
             for reason in ["credentials", "private-label"] {

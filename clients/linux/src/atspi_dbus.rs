@@ -326,7 +326,52 @@ pub(crate) const INACTIVE: &str = "original window inactive";
 pub(crate) const UNFOCUSED: &str = "original control unfocused";
 
 // No GetText, Value or application names. Name and description are inspected
-// locally only after verifying a non-password HTML search entry.
+// locally only after verifying a non-password HTML input.
+use freefall_client_core::edits::Field;
+
+fn semantic_input(field: Field, kind: &str, role: Option<&str>) -> bool {
+    match field {
+        Field::Search => matches!(
+            (kind, role),
+            ("search", None | Some("searchbox")) | ("text", Some("searchbox"))
+        ),
+        Field::Draft => kind == "text" && role.is_none(),
+    }
+}
+
+fn named_input(field: Field, name: &str) -> bool {
+    let name = name.to_lowercase();
+    match field {
+        Field::Search => {
+            matches!(
+                name.as_str(),
+                "search"
+                    | "search videos"
+                    | "search games"
+                    | "search channels"
+                    | "search music"
+                    | "search youtube"
+                    | "поиск"
+                    | "поиск видео"
+                    | "поиск игр"
+                    | "поиск каналов"
+                    | "поиск музыки"
+            )
+        }
+        Field::Draft => {
+            matches!(
+                name.as_str(),
+                "draft playlist title"
+                    | "playlist draft title"
+                    | "draft playlist name"
+                    | "playlist title (draft)"
+                    | "название черновика плейлиста"
+                    | "название плейлиста (черновик)"
+            )
+        }
+    }
+}
+
 fn search_entry(role: u32, states: &[u32], attrs: &std::collections::HashMap<String, String>) -> bool {
     use crate::atspi::{has_state, state};
     // AtspiStateType additions to the shared state constants.
@@ -345,19 +390,33 @@ fn search_entry(role: u32, states: &[u32], attrs: &std::collections::HashMap<Str
         && required.iter().all(|&bit| has_state(states, bit))
         && !excluded.iter().any(|&bit| has_state(states, bit))
         && attrs.get("tag").is_some_and(|s| s == "input")
-        && attrs.get("text-input-type").is_some_and(|s| s == "search")
+        && attrs
+            .get("text-input-type")
+            .is_some_and(|s| matches!(s.as_str(), "search" | "text"))
         && attrs.get("explicit-name").is_some_and(|s| s == "true")
         && attrs.get("name-from").is_some_and(|s| s == "attribute")
         && attrs.keys().all(|k| {
             matches!(
                 k.as_str(),
-                "tag" | "text-input-type" | "text-model" | "text-align" | "explicit-name" | "name-from" | "display"
+                "xml-roles"
+                    | "tag"
+                    | "text-input-type"
+                    | "text-model"
+                    | "text-align"
+                    | "explicit-name"
+                    | "name-from"
+                    | "display"
             )
         })
 }
 
 impl DbusSource {
-    fn search_field(&self, f: &Focus, offset: usize) -> Option<String> {
+    fn search_field(
+        &self,
+        f: &Focus,
+        offset: usize,
+        field: Field,
+    ) -> Option<(String, std::collections::HashMap<String, String>)> {
         let o = &f.object;
         let (b, p) = (&o.bus, &o.path);
         if b != &f.window.bus || !b.starts_with(':') || self.focus_role(o).ok()? != 79 {
@@ -367,10 +426,15 @@ impl DbusSource {
         if !search_entry(f.role, &self.states(o).ok()?, &attrs) {
             return None;
         }
+        if !semantic_input(
+            field,
+            &attrs["text-input-type"],
+            attrs.get("xml-roles").map(String::as_str),
+        ) {
+            return None;
+        }
         let name = self.prop::<String>(b, p, ACCESSIBLE, "Name").ok()?;
-        if !matches!(name.as_str(), "Search" | "Поиск" | "search" | "поиск")
-            || !self.prop::<String>(b, p, ACCESSIBLE, "Description").ok()?.is_empty()
-        {
+        if !named_input(field, &name) || !self.prop::<String>(b, p, ACCESSIBLE, "Description").ok()?.is_empty() {
             return None;
         }
         // Require an ordinary web document in a frame. Reject dialogs,
@@ -416,12 +480,17 @@ impl DbusSource {
         {
             return None;
         }
+        if self.prop::<String>(b, p, ACCESSIBLE, "Name").ok()? != name
+            || !self.prop::<String>(b, p, ACCESSIBLE, "Description").ok()?.is_empty()
+        {
+            return None;
+        }
         self.check_focus(f).ok()?;
-        Some(name)
+        Some((name, attrs))
     }
 }
 
-pub(crate) fn pin_search() -> Option<freefall_client_core::session::SearchCheck> {
+pub(crate) fn pin_search(field: Field) -> Option<freefall_client_core::session::SearchCheck> {
     use std::time::Instant;
     let mut bus = DbusSource::for_confirmation().ok()?;
     if !bus.watch_focus() {
@@ -434,11 +503,11 @@ pub(crate) fn pin_search() -> Option<freefall_client_core::session::SearchCheck>
             r => break r.ok()?,
         }
     };
-    let name = bus.search_field(&focus, 0)?;
+    let name = bus.search_field(&focus, 0, field)?;
     let deadline = Instant::now() + Duration::from_secs(8);
     Some(Box::new(move |offset| {
         (offset != 0 || bus.focus().as_ref() == Ok(&focus))
-            && bus.search_field(&focus, offset).as_ref() == Some(&name)
+            && bus.search_field(&focus, offset, field).as_ref() == Some(&name)
             && Instant::now() < deadline
     }))
 }
@@ -446,6 +515,26 @@ pub(crate) fn pin_search() -> Option<freefall_client_core::session::SearchCheck>
 #[cfg(test)]
 mod search_tests {
     use super::*;
+    #[test]
+    fn reject_ambiguous_targets() {
+        assert!(semantic_input(Field::Search, "text", Some("searchbox")));
+        assert!(!semantic_input(Field::Search, "text", None));
+        assert!(!semantic_input(Field::Draft, "text", Some("searchbox")));
+        assert!(!semantic_input(Field::Search, "search", Some("combobox")));
+        assert!(!semantic_input(Field::Search, "password", Some("searchbox")));
+        for label in [
+            "Message Search",
+            "Search code",
+            "Title",
+            "Playlist title",
+            "Publish",
+            "Поиск пароля",
+        ] {
+            assert!(!named_input(Field::Search, label));
+            assert!(!named_input(Field::Draft, label));
+        }
+    }
+
     #[test]
     fn only_editable_single_line_search() {
         let mut attrs = std::collections::HashMap::from([
@@ -458,7 +547,7 @@ mod search_tests {
         assert!(search_entry(79, &states, &attrs));
         assert!(!search_entry(40, &states, &attrs));
         assert!(!search_entry(79, &[], &attrs));
-        for kind in ["password", "text", "", "number"] {
+        for kind in ["password", "", "number"] {
             attrs.insert("text-input-type".into(), kind.into());
             assert!(!search_entry(79, &states, &attrs));
         }
@@ -494,15 +583,25 @@ mod search_tests {
         c.start(t).unwrap();
         c.cfg.owner_token = Some("test".into());
         c.search_probe = Some(pin_search);
+        let task = std::env::var("FIXTURE_TASK").unwrap_or_else(|_| r#"search "weather today""#.into());
+        c.send_text(&task).unwrap();
         c.capture_once().unwrap();
-        send("ax.query", json!({"query_id":"search_fixture"}));
-        c.pump(t).unwrap();
-        send(
-            "computer.commands",
-            json!({"cmds":[{"cmd_id":"c","frame_seq":1,"mode":"drive","line":r#"type "weather today""#,"search_query":"search_fixture"}]}),
-        );
-        c.pump(t).unwrap();
-        let block = std::env::var_os("EXPECT_BLOCK").is_some();
-        assert_eq!(c.results[0].ok, !block, "{:?}", c.results[0].error);
+        for (i, value) in std::env::var("FIXTURE_VALUES")
+            .unwrap_or_else(|_| "weather today".into())
+            .split(';')
+            .enumerate()
+        {
+            let key = format!("search_fixture{i}");
+            send("ax.query", json!({"query_id":key}));
+            c.pump(t).unwrap();
+            send(
+                "computer.commands",
+                json!({"cmds":[{"cmd_id":format!("c{i}"),"frame_seq":1,"mode":"drive","line":format!("type {}", json!(value)),"search_query":key}]}),
+            );
+            c.pump(t).unwrap();
+            let block = std::env::var_os("EXPECT_BLOCK").is_some();
+            assert_eq!(c.results[i].ok, !block, "{:?}", c.results[i].error);
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 }

@@ -113,3 +113,38 @@ def test_sensitive_context_cannot_use_public_words(monkeypatch):
             assert await gate.search_binding(cmd, verdict) is None
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "query,title",
+    [
+        ("Portal2", "Evening Mix"),
+        ("Hades II", "Звуки лета"),
+        ("Гонки с Антоном", "Игры для двоих"),
+        ("Minecraft с Куплиновым", "Музыка для долгих поездок"),
+    ],
+)
+def test_two_verified_edits(monkeypatch, query, title):
+    as_brain_host(monkeypatch, "linux")
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0}')
+
+    async def go():
+        async with client("drive", drive_consent=True, platform="linux", capabilities=["linux.edit.v2"]) as (ws, s):
+            for draft, value in [(False, query), (True, title)]:
+                line = f'type "{value}"'
+                work = asyncio.create_task(s.call("act", lines=[line]))
+                probe = await until(ws, "ax.query")
+                await send(ws, "ax.result", **probe, elements=[], search_ready=True, draft=draft)
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["search_query"] == probe["query_id"] and "confirmed" not in cmd
+                await ack(ws, cmd)
+                assert await work == [line + " (ok)"]
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("text", ["729841", "Access code", "Пароль", "Portal\n", "Pоrtal", "Game 123", "sudo -i"])
+def test_edit_content_restrictions(text):
+    from freefall.server.dispatch import ordinary_edit
+
+    assert not ordinary_edit(text)

@@ -51,21 +51,40 @@ The prompt hides typed text. Closing it, stopping the agent, losing focus or
 running out of time denies the action. The 60-second Brain deadline includes
 setup and focus checks. `FREEFALL_CONFIRM_TIMEOUT_S` can shorten it.
 
-Full-screen Drive treats typing as unknown by default. An owner-verified
-Linux client and Brain supporting `linux.search.v1` can skip the prompt for
-one low-risk edit in an empty single-line HTML search input explicitly named
-`Search` or `Поиск`. Try `weather today` without Return. The client accepts
-one to three lowercase words from the public topic list in `public_search`
-in `core/src/session.rs`. Free-form text, codes, passwords, ambiguous controls
-and submission keep the normal safeguards. A high or missing risk score,
-sensitive context or an explicit confirmation never uses this shortcut.
+Full-screen Linux Drive (Vicinae with Target blank) treats typing as
+unknown by default. With owner verification and `linux.edit.v2`, request
+an exact search or draft name using straight double quotes or «…».
+Separate successive edits with a semicolon, in order. Examples for local forms:
 
-The Brain checks its element rules and asks for a one-use binding via
-`ax.query`. Only readiness and the query ID return. The client checks local
-AT-SPI metadata (including the label, description and character count,
-never field contents), the same active window and the same focused object
-before posting each character. Failure stops input, possibly after a prefix.
-Keyboard delivery and AT-SPI are not atomic. A site may react as you type.
+- `Search for "Portal2"`
+- `Найди «Minecraft с Куплиновым»`
+- `Find "Hades II"; name the playlist draft "Evening Mix"`
+- `Назови черновик плейлиста «Музыка для долгих поездок»`
+
+The client parses the original CLI task locally. Every clause must be
+understood. Each fragment is single-use, case-sensitive, at most 48 characters,
+with simple words (Latin or Russian per word) and at most two edition digits.
+Unrecognized instructions, code-like strings and sensitive terms fall back
+to the normal checks. Avoid including private information. A public-looking
+phrase can still be a secret and a web page can react to input immediately.
+This feature grants no Return, send, publish or click approval.
+
+The Brain requires a low risk score, checks sensitive context, field rules
+and text policy, and requests a fresh `ax.query` binding. The client returns
+only the ID, readiness, draft flag and an empty element list. It requires an
+empty single-line HTML input with explicit name and no description. Examples
+include `type=search` named Search, `type=text role=searchbox` named Search games,
+or `type=text` named Draft playlist title. A generic Title or an ordinary text
+box named Search is insufficient. See `linux/src/atspi_dbus.rs` for the
+conservative label and attribute checks. The Brain still supports v1 clients.
+An older Brain falls back to normal confirmation with a v2 client.
+
+The client checks local AT-SPI metadata, character count, active window
+and focused object before each character and after the edit. It never reads
+field contents. Delivery and focus checks are not atomic. A layout mismatch,
+focus change or page update may stop input after a prefix. A new edit requires
+another empty verified field. Explicit confirmation requests always use the
+normal dialog path.
 
 For desktop prompts the client uses AT-SPI object references, roles and states to identify
 the active window and focused object before asking, after dismissal and
@@ -77,7 +96,7 @@ A focused control can be a button or another non-text object.
 Each prompt has a numbered log entry such as
 `confirm #1 action=type reason=unknown_focus approved=false`.
 `secure_or_unknown` covers the secure-field guard, `unverified_text` the
-topic restriction, and `unspecified` an older Brain or unknown code.
+task or text mismatch, and `unspecified` an older Brain or unknown code.
 No prompt summary or entered text is copied to that entry.
 
 The run log identifies the action and stage. `before dialog` means Zenity

@@ -180,7 +180,7 @@ pub type ConfirmHandler = Box<dyn FnMut(&str) -> bool>;
 /// A one-shot check performed again when the approved command arrives.
 pub type FocusCheck = Box<dyn FnOnce() -> Result<(), String>>;
 pub type SearchCheck = Box<dyn FnMut(usize) -> bool>;
-pub type SearchProbe = fn() -> Option<SearchCheck>;
+pub type SearchProbe = fn(crate::edits::Field) -> Option<SearchCheck>;
 
 pub fn confirmation_action(summary: &str) -> &'static str {
     let verb = summary.split_whitespace().next().unwrap_or("").trim_end_matches(':');
@@ -206,22 +206,6 @@ fn confirmation_reason(code: Option<&str>) -> &str {
         ) => reason,
         _ => "unspecified",
     }
-}
-
-// Free-form prose, names, arbitrary codes and identifiers aren't provably
-// public. Limit unprompted keyboard input to short, public topic queries.
-fn public_search(text: &str) -> bool {
-    const TOPICS: &str = "
-        weather forecast today tomorrow news music jazz classical rock piano guitar live
-        concert video videos tutorial tutorials cooking recipes cats dogs kittens nature
-        space science history travel sports football highlights maps linux rust python
-        programming documentation examples погода прогноз сегодня завтра новости музыка
-        джаз концерт видео рецепты коты кошки собаки природа космос наука история
-        путешествия спорт футбол карты программирование";
-    (1..=3).contains(&text.split(' ').count())
-        && text
-            .split(' ')
-            .all(|word| TOPICS.split_whitespace().any(|topic| topic == word))
 }
 
 pub type GuardedConfirm = fn(&ConfirmRequest, &mut dyn FnMut() -> bool) -> Result<FocusCheck, String>;
@@ -297,6 +281,7 @@ pub struct Client<T: Transport> {
     confirm_handler: Option<ConfirmHandler>,
     pub search_probe: Option<SearchProbe>,
     search: Option<(String, SearchCheck)>,
+    edits: std::collections::VecDeque<(crate::edits::Field, String)>,
     prompts: usize,
     pub guarded_confirm: Option<GuardedConfirm>,
     approval: Option<(String, String, FocusCheck)>,
@@ -344,6 +329,7 @@ impl<T: Transport> Client<T> {
             confirm_handler: None,
             search_probe: None,
             search: None,
+            edits: Default::default(),
             prompts: 0,
             guarded_confirm: None,
             approval: None,
@@ -411,7 +397,7 @@ impl<T: Transport> Client<T> {
         };
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if self.supports_search() {
-            capabilities.push("linux.search.v1".into());
+            capabilities.push("linux.edit.v2".into());
         }
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
@@ -487,7 +473,13 @@ impl<T: Transport> Client<T> {
     }
 
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
-        self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
+        self.search = None;
+        self.edits.clear();
+        self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))?;
+        if self.supports_search() {
+            self.edits = crate::edits::intents(text);
+        }
+        Ok(())
     }
 
     /// Capture and send one frame if the scope allows it, then the target's
@@ -625,6 +617,12 @@ impl<T: Transport> Client<T> {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
+                    // The initial Listening is queued behind session.created
+                    // and can arrive after the CLI has sent its request.
+                    if !self.labels.is_empty() || l.label != "Listening" || self.search.is_some() {
+                        self.edits.clear();
+                    }
+                    self.search = None;
                     // The task ended. As on macOS, what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
@@ -697,12 +695,13 @@ impl<T: Transport> Client<T> {
                     {
                         self.search = self
                             .search_probe
-                            .and_then(|probe| probe())
+                            .and_then(|probe| probe(self.edits.front()?.0))
                             .map(|check| (q.query_id.clone(), check));
                     }
                     return self.send(
                         ev::AX_RESULT,
-                        &json!({"query_id":q.query_id,"elements":[],"search_ready":self.search.is_some()}),
+                        &json!({"query_id":q.query_id,"elements":[],"search_ready":self.search.is_some(),
+                            "draft":self.search.is_some() && matches!(self.edits.front(), Some((crate::edits::Field::Draft, _)))}),
                     );
                 }
                 // Only the bound target's elements; without one, nothing (no other app is read).
@@ -726,6 +725,10 @@ impl<T: Transport> Client<T> {
                         frame,
                     },
                 )?;
+            }
+            BrainEvent::TaskUpdated(t) if matches!(t.state.as_str(), "done" | "stopped") => {
+                self.search = None;
+                self.edits.clear();
             }
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
         }
@@ -814,6 +817,9 @@ impl<T: Transport> Client<T> {
             }
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        if c.search_query.is_some() && !matches!(line, Line::Type { .. }) {
+            return Err("invalid search action".into());
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -881,7 +887,8 @@ impl<T: Transport> Client<T> {
             {
                 return Err("invalid search binding".into());
             }
-            if !public_search(text) {
+            if self.edits.pop_front().is_none_or(|(_, expected)| expected != *text) {
+                self.edits.clear();
                 return Err("secure_field: unverified_text".into());
             }
             // Chrome exposes Text but not EditableText. Revalidate before

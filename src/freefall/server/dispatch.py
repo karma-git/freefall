@@ -4,6 +4,7 @@ import asyncio
 import base64
 import math
 import os
+import re
 import uuid
 from contextlib import suppress
 from dataclasses import replace
@@ -29,7 +30,8 @@ from ..commands import (
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside, always_ask_category, fast_name_ok
+from ..decide.local import readings, risky
+from ..safety.gate import MODIFIER_KEYS, SENSITIVE_FIELD, SafetyGate, _unside, always_ask_category, fast_name_ok
 from ..tasks.routines import Recording
 
 
@@ -153,6 +155,25 @@ def confirmation_reason(v):
     return "mandatory" if v.force else "policy"
 
 
+def ordinary_edit(text: str) -> bool:
+    """V2 still checks risk over the whole line. Permit different scripts
+    across words and at most two trailing edition digits, never mixed scripts
+    inside one word. The client separately verifies task provenance."""
+    if not 3 <= len(text) <= 48 or risky(text) or any(SENSITIVE_FIELD.search(r) for r in readings(text)):
+        return False
+    if sum(c.isdigit() for c in text) > 2:
+        return False
+    substantial = False
+    for word in text.split(" "):
+        if not re.fullmatch(r"(?:[a-zA-Z]+|[А-Яа-яЁё]+)[0-9]{0,2}|[0-9]{1,2}", word):
+            return False
+        letters = word.rstrip("0123456789")
+        if len(letters) >= 2 and not fast_name_ok(letters):
+            return False
+        substantial |= len(letters) >= 3
+    return substantial
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -239,7 +260,7 @@ class WireGate(SafetyGate):
             and getattr(s, "platform", None) == "linux"
             and getattr(s, "owner", False)
             and not s.target_app
-            and "linux.search.v1" in s.capabilities
+            and bool({"linux.search.v1", "linux.edit.v2"} & set(s.capabilities))
         )
 
     async def assess(self, cmd, frame=None, context="", *args, **kwargs):
@@ -253,7 +274,7 @@ class WireGate(SafetyGate):
     async def search_binding(self, cmd, v):
         """Resolve only a missing focus floor, before any consent request.
         The Linux client pins the object locally and independently restricts
-        text to public topics. No AX table or app details leave the desktop.
+        text to explicit task edits. No AX table or app details leave the desktop.
         """
         s = self.s
         if not (
@@ -270,17 +291,21 @@ class WireGate(SafetyGate):
         ):
             return None
         text = cmd.args["text"]
-        if not 1 <= len(text) <= 48 or not fast_name_ok(text) or always_ask_category(text) or self.text_rules(text):
-            return None
-        # The capability attests exactly this class of field. Apply the
-        # existing element rules as well as the original pixel-line risk.
-        field = {"role": "AXSearchField", "title": "Search"}
-        edit = Command("el_type", {"text": text, "element": field}, cmd.raw)
-        if not self.fast_allow(edit) or self.always_ask(edit):
+        v2 = "linux.edit.v2" in s.capabilities
+        suitable = ordinary_edit(text) if v2 else len(text) <= 48 and fast_name_ok(text)
+        if not suitable or always_ask_category(text) or self.text_rules(text):
             return None
         key = "search_" + uuid.uuid4().hex
         result = await s.request(key, "ax.query", 6, query_id=key)
-        if isinstance(result, dict) and result.get("search_ready") is True and self.fast_allow(edit):
+        if not isinstance(result, dict) or result.get("search_ready") is not True:
+            return None
+        if v2 and type(result.get("draft")) is not bool:
+            return None
+        field = {"role": "AXSearchField", "title": "Search"}
+        if v2 and result["draft"]:
+            field = {"role": "AXTextField", "title": "Draft playlist title"}
+        edit = Command("el_type", {"text": text, "element": field}, cmd.raw)
+        if self.fast_allow(edit) and not self.always_ask(edit):
             return key
         return None
 

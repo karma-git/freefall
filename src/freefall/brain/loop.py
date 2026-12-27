@@ -194,7 +194,7 @@ TEXT_ROLES = {
 # A client refused a line with `secure_field`: the focus is a password field,
 # or the client could not read it (it fails closed).
 SECURE_FOCUS_REASON = "always asks: credentials: the focused field is a password field, or could not be read"
-UNVERIFIED_TEXT_REASON = "always asks: search text outside the public topic list"
+UNVERIFIED_TEXT_REASON = "always asks: text does not match a verified task edit"
 
 
 def typed_kind(reason: str | None) -> str:
@@ -2182,7 +2182,7 @@ class Brain:
             remember_typed(cmd.args.get("text"), "password")
             unverified = res.error == "secure_field: unverified_text"
             if unverified:
-                self.print("  search text outside the public topic list, asking first")
+                self.print("  text does not match a verified task edit, asking first")
             else:
                 self.print(
                     f"  {cmd.raw}: the client says the focused field is or may be a password field, asking first"
