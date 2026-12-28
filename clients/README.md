@@ -52,7 +52,8 @@ freefall-linux stop     stop the running client (see "Stop on any desktop")
 ### One private window on COSMIC / Wayland
 
 Use the Python Brain **from this checkout** and the matching Linux client.
-A running Vicinae Brain needs to be restarted on the updated code. From
+The Linux build needs Rust 1.89 or newer. Restart any running Vicinae Brain
+on the updated code. From
 the repository root, build and run against your local Brain, replacing
 12345 with the PID of a single-window test app.
 
@@ -350,5 +351,5 @@ client says another Freefall is running and to close it first, and exits 3.
 
 Dependencies are pinned exactly in `Cargo.toml` and fixed with checksums in
 `Cargo.lock`; build with `--locked`. Add one only pinned, with a reason.
-Linux: `x11rb` 0.13.2, `zbus` 5.13.2 (pure Rust), `jpeg-encoder` 0.6.1 (pure
+Linux: `x11rb` 0.13.2, `zbus` 6.9.0 (pure Rust), `jpeg-encoder` 0.6.1 (pure
 Rust, all OSes), `pipewire` 0.9.2 (optional, needs libpipewire-0.3 and clang).
