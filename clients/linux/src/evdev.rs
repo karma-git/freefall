@@ -74,7 +74,9 @@ pub struct RawEvent {
 
 /// Decodes complete `struct input_event` frames from raw bytes.
 pub fn decode_events(buf: &[u8]) -> Vec<RawEvent> {
-    buf.chunks_exact(INPUT_EVENT_SIZE)
+    buf.as_chunks::<INPUT_EVENT_SIZE>()
+        .0
+        .iter()
         .map(|chunk| RawEvent {
             ev_type: u16::from_ne_bytes([chunk[TYPE_OFFSET], chunk[TYPE_OFFSET + 1]]),
             code: u16::from_ne_bytes([chunk[TYPE_OFFSET + 2], chunk[TYPE_OFFSET + 3]]),
