@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use zbus::blocking::Connection;
-use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
+use zbus::{Connection, block_on};
+use zbus::{DynamicType, OwnedObjectPath, OwnedVariant as OwnedValue, Type, Variant as Value};
 
 use crate::atspi::{NodeInfo, ObjRef, Source, press_action_index};
 
@@ -47,39 +47,40 @@ impl DbusSource {
     }
 
     fn open_bus(enable: bool) -> Result<DbusSource, String> {
-        let session = zbus::blocking::connection::Builder::session()
-            .map_err(e)?
-            .method_timeout(CALL_TIMEOUT)
-            .build()
-            .map_err(e)?;
+        let session = block_on(
+            zbus::connection::Builder::session()
+                .method_timeout(CALL_TIMEOUT)
+                .build(),
+        )
+        .map_err(e)?;
         // org.a11y.Status.IsEnabled = true: GTK4 and Qt only expose their
         // trees once an assistive technology is announced. Best effort.
         if enable {
-            let _ = session.call_method(
+            let _ = block_on(session.call_method(
                 Some("org.a11y.Bus"),
                 "/org/a11y/bus",
                 Some("org.freedesktop.DBus.Properties"),
                 "Set",
                 &("org.a11y.Status", "IsEnabled", Value::from(true)),
-            );
+            ));
         }
-        let address: String = session
-            .call_method(
-                Some("org.a11y.Bus"),
-                "/org/a11y/bus",
-                Some("org.a11y.Bus"),
-                "GetAddress",
-                &(),
-            )
-            .map_err(e)?
-            .body()
-            .deserialize()
-            .map_err(e)?;
-        let conn = zbus::blocking::connection::Builder::address(address.as_str())
-            .map_err(e)?
-            .method_timeout(CALL_TIMEOUT)
-            .build()
-            .map_err(e)?;
+        let address: String = block_on(session.call_method(
+            Some("org.a11y.Bus"),
+            "/org/a11y/bus",
+            Some("org.a11y.Bus"),
+            "GetAddress",
+            &(),
+        ))
+        .map_err(e)?
+        .body()
+        .deserialize()
+        .map_err(e)?;
+        let conn = block_on(
+            zbus::connection::Builder::address(address.as_str())
+                .method_timeout(CALL_TIMEOUT)
+                .build(),
+        )
+        .map_err(e)?;
         Ok(DbusSource { conn })
     }
 
@@ -88,8 +89,7 @@ impl DbusSource {
         B: Serialize + DynamicType,
         R: DeserializeOwned + Type,
     {
-        self.conn
-            .call_method(Some(dest), path, Some(iface), method, body)
+        block_on(self.conn.call_method(Some(dest), path, Some(iface), method, body))
             .map_err(e)?
             .body()
             .deserialize::<R>()
@@ -177,6 +177,27 @@ impl Source for DbusSource {
 
     fn text(&mut self, o: &ObjRef, max: i32) -> Option<String> {
         self.call(&o.bus, &o.path, TEXT, "GetText", &(0i32, max)).ok()
+    }
+
+    fn scroll_value(&mut self, o: &ObjRef, delta: i64) -> Result<(), String> {
+        const VALUE: &str = "org.a11y.atspi.Value";
+        let info = self.info(o)?;
+        if info.role_name != "scroll bar" || !info.has("Value") {
+            return Err("stale scrollbar".into());
+        }
+        let get = |name| self.prop::<f64>(&o.bus, &o.path, VALUE, name);
+        let (lo, hi, now) = (get("MinimumValue")?, get("MaximumValue")?, get("CurrentValue")?);
+        if ![lo, hi, now].iter().all(|n| n.is_finite()) || lo >= hi {
+            return Err("invalid scroll range".into());
+        }
+        let next = (now + delta as f64).clamp(lo, hi);
+        self.call(
+            &o.bus,
+            &o.path,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            &(VALUE, "CurrentValue", Value::from(next)),
+        )
     }
 
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {

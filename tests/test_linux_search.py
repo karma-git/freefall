@@ -173,3 +173,71 @@ def test_task_confirmation_preserves_task_scope_and_guarded_click(monkeypatch, g
             assert not await work
 
     asyncio.run(go())
+
+
+def test_private_window_only_asks_for_sensitive_actions(monkeypatch):
+    from freefall.commands import parse_line
+    from freefall.decide.fake import FakeDecider
+    from freefall.server.dispatch import WireGate
+
+    as_brain_host(monkeypatch, "linux")
+
+    async def go():
+        async with client(
+            "background",
+            platform="linux",
+            target_app="pid:10",
+            capture="app",
+            confirmations=False,
+            capabilities=["linux.window.v1"],
+        ) as (_, session):
+            gate = WireGate(session, FakeDecider({"risk": 0}))
+            session.cmd_id = "fixture"
+            asked = []
+
+            async def decline(cmd, verdict):
+                asked.append(cmd.raw)
+                return False
+
+            gate.confirm = decline
+            table = {
+                1: {"role": "button", "title": "Search"},
+                2: {"role": "field", "title": "Search"},
+                3: {"role": "button", "title": "Publish"},
+                4: {"role": "password"},
+            }
+            for line in ["click 10 20", "press return", 'type "hello"', 'type #4 "secret"', "scroll 1 1 2 3"]:
+                cmd = parse_line(line, elements=table)
+                assert (await gate.finalize(cmd, Verdict("confirm", "task", force=True))).action == "deny"
+            for line in ["press #1", "focus #2", 'type #2 "hello"', "scroll 1 1 0 30"]:
+                result = await gate.check(parse_line(line, elements=table))
+                assert result.action == "allow", (line, result)
+            assert not asked
+            assert (await gate.check(parse_line("press #3", elements=table))).action == "deny"
+            assert asked == ["press #3"]
+
+    asyncio.run(go())
+
+
+def test_original_atspi_backend_refuses_coordinates_before_confirmation(monkeypatch):
+    from freefall.commands import parse_line
+    from freefall.decide.fake import FakeDecider
+    from freefall.server.dispatch import WireGate
+
+    as_brain_host(monkeypatch, "linux")
+
+    async def go():
+        async with client("background", platform="linux", target_app="pid:10", input_backend="at-spi") as (_, session):
+            session.cmd_id = "fixture"
+            gate = WireGate(session, FakeDecider({"risk": 0}))
+
+            async def unexpected(*args):
+                pytest.fail("unavailable command prompted")
+
+            gate.confirm = unexpected
+            for line in ["click 5 5", "scroll 1 1 0 30", "focus #1"]:
+                cmd = parse_line(line, elements={1: {"role": "field", "title": "Search"}})
+                result = await gate.finalize(cmd, Verdict("confirm", "task", force=True))
+                assert result.action == "deny"
+
+    asyncio.run(go())

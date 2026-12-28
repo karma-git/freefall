@@ -513,6 +513,7 @@ class Session:
         self.owner_proof = None
         # The client's OS from session.create (macos, windows, linux); None
         # until a client names one: the brain's own OS (platforms.py).
+        self.linux_elements_only = False
         self.platform = None
         self.app_notes = getattr(cfg, "app_notes", True)  # per-app notes in the prompt
         self.last_error = None
@@ -693,6 +694,12 @@ class Session:
         if platform is not None and platform not in PLATFORMS:
             raise ValueError("invalid platform")
         self.platform = platform
+        self.linux_elements_only = platform == "linux" and (
+            data.get("input_backend") == "at-spi" or "linux.window.v1" in self.capabilities
+        )
+        if platform == "linux" and self.mode == "background" and "linux.window.v1" in self.capabilities:
+            # A window grant never disables the safety gate, even for an owner.
+            self.confirmations = True
         if data.get("app_notes") is False:
             self.app_notes = False
         # The Windows Start menu checks this connection before prompting, and
@@ -1392,7 +1399,9 @@ class Session:
             tasks=self.tasks,
             gate=WireGate(self, decision),
             printer=lambda _: None,
-            pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
+            pointer=None
+            if guide or (self.mode == "background" and self.linux_elements_only)
+            else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.takes_tables else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
@@ -1411,6 +1420,8 @@ class Session:
                 platform=self.platform,
                 app_client=not self.local,
                 background=self.mode == "background",
+                linux_elements_only=self.linux_elements_only,
+                linux_window="linux.window.v1" in self.capabilities,
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Every app client but Private mode: the frame shows the whole
                 # screen, so a click no table element names asks (UNNAMED_POINT).

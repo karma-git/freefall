@@ -206,5 +206,30 @@ def test_the_growth_check_still_catches_a_quadratic_search():
     assert _grows(quadratic, "a" * 1500, "a" * 4500) is not None
 
 
+def test_skipping_duplicate_readings_preserves_the_full_normalization():
+    for text in [
+        "`$'" * 40,
+        "`  `$'value'`$@`",
+        "function name { echo $'x'; }",
+        "case x in a) echo $'a';; esac",
+        "$((1 + 2)) $'x'",
+        "$'a\0b'",
+        r"$'a\0b'",
+        "$'a' `$'b'`",
+    ]:
+        readings = [g.ansi_c_strings_v1(text)]
+        for quotes, legacy in [(True, False), (True, True), (False, False)]:
+            readings.extend(g.ansi_c_strings(text, quotes, cut, legacy) for cut in (True, False))
+        done = dict.fromkeys(g._unquoted(r) for r in readings)
+        extra = {}
+        for reading in readings:
+            value = g._EMPTY_PARAMS.sub("", reading)
+            value = g._LITERAL_OUTPUT.sub(g._literal_output, value)
+            value = g._expand_variables(value)
+            extra[g._unquoted(g._flatten_substitutions(g._drop_empty_substitutions(value)))] = None
+        expected = g.READINGS_SEP.join([r for r in extra if r not in done] + list(done))
+        assert g.normalize_for_deny(text) == expected
+
+
 if __name__ == "__main__":
     _sweep(lambda line: print(line, flush=True))

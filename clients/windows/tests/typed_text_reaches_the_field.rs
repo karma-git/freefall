@@ -207,5 +207,9 @@ fn with_no_focused_element_the_spaced_type_still_asks_and_nothing_is_typed() {
     let Some((_b, url)) = brain("unfocused") else { return };
     let (h, _, log) = background_run(&url, false, "type hello world");
     assert_eq!(typed(&h), "", "{log:?}");
-    assert!(log.iter().any(|l| l.starts_with("confirm false")), "it asked: {log:?}");
+    assert!(
+        log.iter()
+            .any(|l| l == "confirm #1 action=type reason=unknown_focus approved=false"),
+        "it asked: {log:?}"
+    );
 }

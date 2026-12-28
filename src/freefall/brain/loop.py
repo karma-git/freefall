@@ -433,6 +433,8 @@ class BrainConfig:
     # refused here with feedback, and the rest of that turn is skipped: its
     # typing would land in the target app instead.
     background: bool = False
+    linux_elements_only: bool = False
+    linux_window: bool = False
     # The longest a run waits while the client holds screen frames (it
     # cannot hide a password field, or Accessibility is off) before it stops
     # and names the cause.
@@ -3566,6 +3568,16 @@ class Brain:
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )
+        if self.cfg.background and self.cfg.linux_elements_only:
+            allowed = 'press #N on a named button or link and type #N "text" on an editable field'
+            if self.cfg.linux_window:
+                allowed += ", focus #N in the active window and scroll X Y DX DY on one axis with a unique scrollbar"
+            prompt += (
+                f"\nLinux Background overrides the general action examples. Use only {allowed}. "
+                "Use the current element table. Never click coordinates, send keys, open apps or switch modes. "
+                "Check the next frame before another action. If the required control is absent, "
+                "say what is missing and stop. Never guess an element or replay an uncertain action."
+            )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "

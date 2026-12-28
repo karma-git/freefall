@@ -471,7 +471,7 @@ enum Phase {
 impl PipeWireFrames {
     /// `private`: the stream is a Private-mode window, so frames that are not
     /// drawn yet are dropped ([`FrameSlot::private`]).
-    pub fn start(fd: zbus::zvariant::OwnedFd, portal_stream: &Stream, private: bool) -> Result<PipeWireFrames, String> {
+    pub fn start(fd: zbus::OwnedFd, portal_stream: &Stream, private: bool) -> Result<PipeWireFrames, String> {
         let portal_stream = portal_stream.clone();
         let fd: std::os::fd::OwnedFd = fd.into();
         let slot = Arc::new(if private {

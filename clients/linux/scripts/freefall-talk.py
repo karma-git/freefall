@@ -89,7 +89,6 @@ async def capture_utterance(
     vad = EnergyVAD(rate=rate, hangover_ms=silence_ms, max_utterance_s=max_seconds)
     raw_buf = bytearray()
     final_pcm: bytes | None = None
-    heard_speech = False
     stop_requested = False
 
     def on_usr1(_signum, _frame):
@@ -112,7 +111,6 @@ async def capture_utterance(
             raw_buf.extend(chunk)
             for ev in vad.feed(chunk, emit_speech=False):
                 if ev.kind == "start":
-                    heard_speech = True
                     print("   [запись речи...]", flush=True)
                 elif ev.kind == "end" and ev.pcm:
                     final_pcm = ev.pcm

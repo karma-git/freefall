@@ -49,6 +49,58 @@ freefall-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide|driv
 freefall-linux stop     stop the running client (see "Stop on any desktop")
 ```
 
+### One private window on COSMIC / Wayland
+
+Use the Python Brain **from this checkout** and the matching Linux client.
+The Linux build needs Rust 1.89 or newer. Restart any running Vicinae Brain
+on the updated code. From
+the repository root, build and run against your local Brain, replacing
+12345 with the PID of a single-window test app.
+
+```sh
+cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
+clients/target/debug/freefall-linux --window-session --mode background \
+  --private pid:12345 --brain ws://127.0.0.1:8765/v1/session --seconds 120 \
+  --text 'Enter blue in the Search field and press Search' \
+  --then 'Read the visible result without changing anything' </dev/null
+```
+
+Put `--window-session` first. In Orca, launch **one process** with each
+follow-up as a separate `--then` argument. Each runs after the previous
+task finishes, with a fresh observation, one WebSocket and the original
+PipeWire stream. The time budget covers the whole sequence. No task is
+automatically replayed. A stop, failed command or missing frame cancels
+pending follow-ups.
+
+Select the intended window in the system picker. The portal identifies a
+window stream but does not reliably supply its PID. Decline if you selected
+a different window. Freefall requires one AT-SPI top-level for that PID
+and checks its bus object and process start time again before acting.
+The Linux client uses /usr/bin/zenity even without a TTY. Review the
+PID, request count, duration and recipients before granting access.
+This one grant expires on exit. It ignores saved terminal approvals and
+rejects `--yes`. A new process, target or Brain needs a fresh grant.
+
+Routine actions use accessible controls. A click means a named control's
+press action, focus requires the active window, typing needs EditableText
+and scrolling needs a single visible scrollbar with a writable Value on
+the requested axis. Chrome may expose too few controls even with accessibility
+enabled. If so, stop and complete the step manually. No raw coordinate
+clicks, global keystrokes, Drive or monitor fallback are available.
+Risk checks remain active. Publishing, sending and other sensitive actions
+can still ask separately or be blocked. Password rows are refused.
+
+Run `clients/target/debug/freefall-linux stop` to revoke the session, or
+use the shortcut printed at startup (Esc twice where supported). You can
+also end sharing in the compositor. COSMIC controls the picker and any
+shortcut permission dialog. A later process can request portal restore
+only for the same boot, PID, start time and accessibility window identity.
+The desktop may still ask again or supply no token. To forget a saved
+choice, delete the token file printed on restore or revoke access in the
+desktop. Cancelled or timed-out pickers are never retried automatically.
+
+### Linux confirmation behavior
+
 On Linux, `--yes` covers initial consent only. With a terminal, action
 confirmations still use stdin. Without a terminal (including Vicinae Drive),
 install Zenity at `/usr/bin/zenity` and enable AT-SPI support in the target
@@ -194,7 +246,7 @@ the dialog. Tokens are kept in `~/.freefall/portal-restore/` (folder 0700,
 files 0600), one per session kind and source: full screen has its own, and
 a Private-mode window has one per `--private` name (the file is named by
 the SHA-256 of the whole name), so a window picked for one app is never
-restored for full screen or another app. `--private pid:N` is never
+restored for full screen or another app. Outside `--window-session`, `--private pid:N` is never
 remembered: a later process with that number is another app. When a
 remembered window is restored, the run prints one line naming the app and
 the token file to delete to pick another window. A token is used once and
@@ -299,5 +351,5 @@ client says another Freefall is running and to close it first, and exits 3.
 
 Dependencies are pinned exactly in `Cargo.toml` and fixed with checksums in
 `Cargo.lock`; build with `--locked`. Add one only pinned, with a reason.
-Linux: `x11rb` 0.13.2, `zbus` 5.13.2 (pure Rust), `jpeg-encoder` 0.6.1 (pure
+Linux: `x11rb` 0.13.2, `zbus` 6.9.0 (pure Rust), `jpeg-encoder` 0.6.1 (pure
 Rust, all OSes), `pipewire` 0.9.2 (optional, needs libpipewire-0.3 and clang).

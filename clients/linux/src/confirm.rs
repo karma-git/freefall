@@ -38,6 +38,34 @@ fn task_prompt(summary: &str) -> Option<&'static str> {
 }
 
 fn dialog(request: &ConfirmRequest, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), &'static str> {
+    let prompt = if request.reason_code.as_deref() == Some("task_commit") {
+        task_prompt(&request.summary)
+            .ok_or("unrecognized task confirmation")?
+            .to_owned()
+    } else {
+        format!("{}\n\nРазрешить только это действие?", description(&request.summary))
+    };
+    question(&prompt, deadline, stopped)
+}
+
+pub(crate) fn window_gate(pid: u32, count: usize, seconds: u64) -> freefall_client_core::consent::Gate {
+    freefall_client_core::consent::Gate::session(Box::new(move |recipients, idle| {
+        if recipients.len() > 1024 || recipients.chars().any(|c| c.is_control() || !c.is_ascii()) {
+            return Some("no".into());
+        }
+        let prompt = format!(
+            "Allow {count} request(s) for up to {seconds}s in the single window of PID {pid}?\nContinue only if the portal shares that exact window. Routine element presses, focus, edits and scrolling can run without further prompts. Sensitive actions can still prompt or be blocked. Stop with freefall-linux stop.\n\nShare the selected window, task text and accessibility data with {recipients}?"
+        );
+        let allowed = question(&prompt, Instant::now() + Duration::from_secs(60), &mut || {
+            idle();
+            false
+        })
+        .is_ok();
+        Some(if allowed { "yes" } else { "no" }.into())
+    }))
+}
+
+fn question(prompt: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), &'static str> {
     if stopped() {
         return Err(CANCEL);
     }
@@ -73,13 +101,6 @@ fn dialog(request: &ConfirmRequest, deadline: Instant, stopped: &mut dyn FnMut()
             command.env(name, value);
         }
     }
-    let prompt = if request.reason_code.as_deref() == Some("task_commit") {
-        task_prompt(&request.summary)
-            .ok_or("unrecognized task confirmation")?
-            .to_owned()
-    } else {
-        format!("{}\n\nРазрешить только это действие?", description(&request.summary))
-    };
     let mut child = command
         .args([
             "--question",

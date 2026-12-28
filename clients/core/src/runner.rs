@@ -247,6 +247,9 @@ pub fn run(client_name: &str, a: &Args, backends: Backends) -> Result<Vec<String
 /// clients that implement Drive consent, app/URL opening, and confirmations.
 #[derive(Default)]
 pub struct RunOptions {
+    /// Linux private Background only, for the lifetime of this connection.
+    pub window_session: bool,
+    pub followups: Vec<String>,
     /// Whether the user accepted interactive Drive mode for this session.
     pub drive_consent: bool,
     /// Launcher for `open "target"` commands outside dry-run.
@@ -327,6 +330,7 @@ pub fn run_with_options(
     if let Some(opener) = options.opener {
         c.set_opener(opener);
     }
+    c.window_session = options.window_session;
     c.guarded_confirm = options.guarded_confirm;
     c.search_probe = options.search_probe;
     if let Some(confirm) = options.confirm {
@@ -374,6 +378,9 @@ pub fn run_with_options(
         // (public #2555). Nothing read here is acted on before the yes.
         gate.check(&recipients, &mut output, &mut || c.keep_alive(KEEP_ALIVE_READ))?;
     }
+    if options.window_session && (c.poll_user()? != crate::safety::Decision::Ignore || c.stopped()) {
+        return Err("stopped before window sharing".into());
+    }
     let sent = c.capture_once()?;
     for line in log_lines("capture", c.log.drain(..)) {
         output(line);
@@ -383,9 +390,31 @@ pub fn run_with_options(
         // no trace: the run exited 0 with nothing on screen (#793).
         output("first capture sent no frame".into());
     }
-    c.send_text(text)?;
+    if options.window_session && !sent {
+        return Err("window session needs a visible private frame".into());
+    }
     let start = Instant::now();
-    let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
+    let budget = Duration::from_secs(a.seconds);
+    let mut outcome = Ok(());
+    for (index, request) in std::iter::once(text.as_str())
+        .chain(options.followups.iter().map(String::as_str))
+        .enumerate()
+    {
+        if index > 0 {
+            if outcome.is_err() || c.stopped() || c.results.iter().any(|r| r.error.is_some()) {
+                return Err("follow-up cancelled after stop or failed action".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            if c.poll_user()? != crate::safety::Decision::Ignore || c.stopped() || !c.capture_once()? {
+                return Err("follow-up cancelled: interrupted or private frame unavailable".into());
+            }
+        }
+        if index > 0 && start.elapsed() >= budget {
+            return Err(TASK_TIMEOUT.into());
+        }
+        c.send_text(request)?;
+        outcome = wait_for_task(&mut c, budget, || start.elapsed());
+    }
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
@@ -396,7 +425,11 @@ pub fn run_with_options(
         output(format!("say: {s}"));
     }
     if c.stopped() {
-        output("stopped: Esc pressed twice".into());
+        output(if options.window_session {
+            "window session stopped".into()
+        } else {
+            "stopped: Esc pressed twice".into()
+        });
     }
     if !released.is_empty() {
         output(format!("released: {}", released.join(", ")));
@@ -796,6 +829,65 @@ mod tests {
             "{out:?}"
         );
         assert!(asked.borrow().is_empty(), "nothing to consent to");
+    }
+
+    #[test]
+    fn one_grant_and_connection_for_private_followups_or_no_frames_on_denial() {
+        for accepted in [false, true] {
+            let (url, brain) = stub_brain(anthropic_brain());
+            let a = parse_args(&s(&[
+                "--brain",
+                &url,
+                "--mode",
+                "background",
+                "--private",
+                "pid:10",
+                "--text",
+                "search",
+            ]))
+            .unwrap();
+            let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let log = asked.clone();
+            let gate = consent::Gate::session(Box::new(move |who, _| {
+                log.borrow_mut().push(who.to_owned());
+                Some(if accepted { "yes" } else { "" }.into())
+            }));
+            let hooks = RunHooks {
+                consent: Some(gate),
+                ..RunHooks::fake()
+            };
+            let options = RunOptions {
+                window_session: true,
+                followups: s(&["continue", "verify"]),
+                ..Default::default()
+            };
+            let result = run_with_options(
+                "freefall-linux/0.3",
+                &a,
+                fakes::backends(Some(FAKE_TARGET)).0,
+                hooks,
+                options,
+                |_| {},
+            );
+            let got = brain.join().unwrap();
+            assert_eq!(result.is_ok(), accepted, "{result:?}");
+            assert_eq!(asked.borrow().len(), 1);
+            assert_eq!(got.frames, if accepted { 3 } else { 0 });
+            assert_eq!(
+                got.kinds
+                    .iter()
+                    .filter(|k| k.as_str() == crate::protocol::ev::SESSION_CREATE)
+                    .count(),
+                1
+            );
+            assert_eq!(
+                got.kinds
+                    .iter()
+                    .filter(|k| k.as_str() == crate::protocol::ev::INPUT_TEXT_APPEND)
+                    .count(),
+                if accepted { 3 } else { 0 }
+            );
+        }
     }
 
     #[test]

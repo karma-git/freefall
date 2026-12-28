@@ -33,6 +33,7 @@ pub fn role(name: &str) -> (&'static str, bool) {
         "check box" => ("checkbox", false),
         "radio button" => ("radio", false),
         "combo box" => ("combobox", false),
+        "scroll bar" => ("scrollbar", false),
         "slider" | "spin button" => ("slider", false),
         "label" | "static" | "paragraph" | "heading" | "caption" => ("text", false),
         "image" | "icon" => ("image", false),
@@ -64,6 +65,7 @@ fn is_dialog_name(role_name: &str) -> bool {
 
 /// AtspiStateType bits used here.
 pub mod state {
+    pub const ACTIVE: u32 = 1;
     pub const ENABLED: u32 = 8;
     pub const FOCUSED: u32 = 12;
     pub const SENSITIVE: u32 = 24;
@@ -165,6 +167,9 @@ impl NodeInfo {
 /// The D-Bus side of AT-SPI. The walk calls `text` only for nodes that are
 /// not password text.
 pub trait Source {
+    fn scroll_value(&mut self, _obj: &ObjRef, _delta: i64) -> Result<(), String> {
+        Err("no scrollbar value interface".into())
+    }
     /// Applications registered with the AT-SPI registry (their root objects).
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
     /// Unix pid of the D-Bus connection that owns `bus`.
@@ -261,6 +266,23 @@ pub fn target_apps(
         }
     }
     Ok(out)
+}
+
+/// A portal stream has no portable PID or AT-SPI object identifier.
+/// Refuse to guess between top-levels, even hidden siblings.
+pub fn single_window(src: &mut dyn Source, target: TargetBinding, probe: &dyn ProcessProbe) -> Result<ObjRef, String> {
+    let apps = target_apps(src, target, probe)?;
+    let [app] = apps.as_slice() else {
+        return Err("need one accessible application".into());
+    };
+    let children = src.children(app)?;
+    let [window] = children.as_slice() else {
+        return Err("need exactly one accessible window for this PID".into());
+    };
+    if window.bus != app.bus || role(&src.info(window)?.role_name).0 != "window" {
+        return Err("cannot identify the private window".into());
+    }
+    Ok(window.clone())
 }
 
 struct Walk<'a> {
@@ -784,6 +806,10 @@ pub mod tests {
         fn text(&mut self, o: &ObjRef, _max: i32) -> Option<String> {
             self.text_reads.push(o.clone());
             self.nodes.get(o).and_then(|n| n.2.clone())
+        }
+        fn scroll_value(&mut self, o: &ObjRef, delta: i64) -> Result<(), String> {
+            self.acted.push((format!("scroll {delta}"), o.clone()));
+            Ok(())
         }
         fn do_action(&mut self, o: &ObjRef, _preferred: &[&str]) -> Result<(), String> {
             self.acted.push(("press".into(), o.clone()));

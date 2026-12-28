@@ -293,6 +293,7 @@ pub struct Client<T: Transport> {
     search: Option<(String, SearchCheck)>,
     edits: std::collections::VecDeque<(crate::edits::Field, String)>,
     prompts: usize,
+    pub(crate) window_session: bool,
     pub guarded_confirm: Option<GuardedConfirm>,
     approval: Option<(String, String, FocusCheck)>,
     /// Local-only notes (never sent to the brain or a model).
@@ -358,6 +359,7 @@ impl<T: Transport> Client<T> {
             search: None,
             edits: Default::default(),
             prompts: 0,
+            window_session: false,
             guarded_confirm: None,
             approval: None,
             log: Vec::new(),
@@ -440,6 +442,9 @@ impl<T: Transport> Client<T> {
             CaptureScope::FullScreen { .. } => None,
         };
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
+        if self.window_session {
+            capabilities.push("linux.window.v1".into());
+        }
         if self.guarded_confirm.is_some() {
             capabilities.push("linux.task-confirm.v1".into());
         }
@@ -748,6 +753,9 @@ impl<T: Transport> Client<T> {
                         None => self.cfg.confirm == ConfirmPolicy::Approve,
                     }
                 };
+                if self.window_session && !approved {
+                    self.stopped = true;
+                }
                 self.log.push(format!(
                     "confirm #{} action={} reason={} approved={approved}",
                     self.prompts,
@@ -802,6 +810,7 @@ impl<T: Transport> Client<T> {
             }
             BrainEvent::TaskUpdated(t) if matches!(t.state.as_str(), "done" | "stopped") => {
                 self.search = None;
+                self.approval = None;
                 self.edits.clear();
             }
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
@@ -904,6 +913,22 @@ impl<T: Transport> Client<T> {
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
         if line.is_element() {
             return self.run_element(c, &line);
+        }
+        if self.window_session {
+            if let Line::Scroll { dx, dy, .. } = line {
+                let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+                let mapping = self.frames.iter().find(|(s, _)| *s == seq).ok_or("no_frame_mapping")?.1;
+                plan::plan(&line, &mapping)?;
+                let target = target.ok_or("no_target_app")?;
+                self.b.ax.tree(target, mapping.region, mapping.frame)?;
+                self.check_window_input()?;
+                self.b.ax.scroll(target, dx, dy)?;
+                self.record_action();
+                return Ok(json!({"via":"ax-scroll"}));
+            }
+            if !matches!(&line, Line::Release {key} if key=="all") {
+                return Err("bad_command: window session needs a numbered element".into());
+            }
         }
         if matches!(&line, Line::Release { key } if key == "all") {
             if self.cfg.mode == Mode::DryRun {
@@ -1146,6 +1171,14 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    fn check_window_input(&mut self) -> Result<(), String> {
+        self.b.capture.check_stream()?;
+        if self.poll_user()? != Decision::Ignore || self.stopped {
+            return Err("window session stopped".into());
+        }
+        Ok(())
+    }
+
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
         let target = self.binding().ok_or("no_target_app")?;
         let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
@@ -1180,7 +1213,14 @@ impl<T: Transport> Client<T> {
                 && (e.w - el.w).abs() <= 1
                 && (e.h - el.h).abs() <= 1
         };
-        let current = now.into_iter().find(same).ok_or("stale_target")?;
+        let mut matches = now.into_iter().filter(same);
+        let current = matches.next().ok_or("stale_target")?;
+        if self.window_session {
+            if matches.next().is_some() || current.dialog != el.dialog {
+                return Err("stale_target".into());
+            }
+            self.check_window_input()?;
+        }
         let action = match line {
             Line::PressElement { .. } => AxAction::Press,
             Line::FocusElement { .. } => AxAction::Focus,
@@ -1203,6 +1243,7 @@ impl<T: Transport> Client<T> {
             return Err(privacy::SECURE_BACKGROUND_FOCUS.into());
         }
         if self.cfg.mode == Mode::Background
+            && !self.window_session
             && (matches!(action, AxAction::Focus)
                 || (matches!(action, AxAction::Press)
                     && matches!(current.role.as_str(), "field" | "combobox" | "document")))

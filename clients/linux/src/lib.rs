@@ -413,13 +413,31 @@ pub fn classify_open_target(target: &str) -> &'static str {
 }
 
 /// Run against the brain with the real Linux backends.
-pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> {
+pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
+    run_requests(a, None, output)
+}
+
+fn run_requests(a: &Args, requests: Option<Vec<String>>, mut output: impl FnMut(String)) -> Result<(), String> {
+    let window_session = requests.is_some();
+    let followups = requests.unwrap_or_default();
     let drive_consent = if a.mode == Mode::Drive {
         confirm_drive_consent(a.yes)?
     } else {
         false
     };
+    #[cfg(target_os = "linux")]
+    let real = linux::build(a.mode, a.private.as_deref(), window_session)?;
+    #[cfg(not(target_os = "linux"))]
     let real = real_backends(a.mode, a.private.as_deref())?;
+    let consent = match window_session {
+        #[cfg(target_os = "linux")]
+        true => confirm::window_gate(
+            real.target.ok_or("no private target")?.pid,
+            1 + followups.len(),
+            a.seconds,
+        ),
+        _ => Gate::terminal(a.yes),
+    };
     // Plainly, before anything acts: what stops this run, and what is missing.
     for line in real.stops.lines() {
         output(line);
@@ -430,10 +448,12 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         target: real.target.unwrap_or(FAKE_TARGET),
         user_events: user_monitor(monitor),
         // What is shared, printed once the user said yes.
-        consent: Some(Gate::terminal(a.yes).sharing(disclosure(a, &real.stops))),
+        consent: Some(consent.sharing(disclosure(a, &real.stops))),
         owner_token: None,
     };
     let options = runner::RunOptions {
+        window_session,
+        followups,
         drive_consent,
         opener: Some(Box::new(linux_open)),
         confirm: Some(Box::new(confirm_action)),
@@ -442,7 +462,8 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         #[cfg(not(target_os = "linux"))]
         search_probe: None,
         #[cfg(target_os = "linux")]
-        guarded_confirm: (!std::io::IsTerminal::is_terminal(&std::io::stdin())).then_some(confirm::ask),
+        guarded_confirm: (window_session || !std::io::IsTerminal::is_terminal(&std::io::stdin()))
+            .then_some(confirm::ask),
         #[cfg(not(target_os = "linux"))]
         guarded_confirm: None,
     };
@@ -465,12 +486,56 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
     Box::new(move || monitor.drain())
 }
 
+const WINDOW_USAGE: &str = "--window-session (first argument) --mode background --private pid:N --text TASK [--then TASK ...] (Wayland portal, one graphical grant, no --yes)";
+
+fn window_args(args: &[String]) -> Result<(Args, Vec<String>), String> {
+    let mut base = vec![];
+    let mut followups = vec![];
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        match flag.as_str() {
+            "--then" => followups.push(it.next().ok_or("--then needs a task")?.clone()),
+            "--text" | "--private" | "--mode" | "--brain" | "--seconds" => {
+                if flag == "--mode" && base.iter().any(|f| f == "--mode") {
+                    return Err(WINDOW_USAGE.into());
+                }
+                base.push(flag.clone());
+                base.push(it.next().ok_or(WINDOW_USAGE)?.clone());
+            }
+            _ => return Err(WINDOW_USAGE.into()),
+        }
+    }
+    let a = runner::parse_args(&base)?;
+    if a.mode != Mode::Background
+        || a.text.as_deref().is_none_or(|t| t.trim().is_empty())
+        || a.private
+            .as_deref()
+            .and_then(|v| v.strip_prefix("pid:")?.parse::<u32>().ok())
+            .unwrap_or_default()
+            == 0
+        || a.seconds == 0
+        || followups.iter().any(|t| t.trim().is_empty())
+    {
+        return Err(WINDOW_USAGE.into());
+    }
+    Ok((a, followups))
+}
+
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("stop") {
         return stop_command(&args[1..], stopfile::default_path(), &mut |line| println!("{line}"));
+    }
+    if args.first().is_some_and(|s| s == "--window-session") {
+        return match window_args(&args[1..]) {
+            Ok((a, tasks)) => runner::exit_code(run_requests(&a, Some(tasks), |line| println!("{line}"))),
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
     }
     let (args, want_drive) = take_drive_mode(args);
     let (args, max_width) = match take_max_width(args) {
@@ -486,7 +551,7 @@ pub fn main() -> i32 {
     let mut a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) if e == runner::USAGE => {
-            println!("{e}\n{MAX_WIDTH_USAGE}\n{STOP_USAGE}");
+            println!("{e}\n{MAX_WIDTH_USAGE}\n{WINDOW_USAGE}\n{STOP_USAGE}");
             return 0;
         }
         Err(e) => {
@@ -545,7 +610,7 @@ pub fn stop_command(rest: &[String], path: Option<std::path::PathBuf>, output: &
 pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> {
     #[cfg(target_os = "linux")]
     {
-        linux::build(mode, private)
+        linux::build(mode, private, false)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -586,8 +651,14 @@ mod linux {
             .collect()
     }
 
-    pub fn build(mode: Mode, private: Option<&str>) -> Result<Real, String> {
+    pub fn build(mode: Mode, private: Option<&str>, window_session: bool) -> Result<Real, String> {
         let server = display::detect(&|k| std::env::var(k).ok());
+        if window_session
+            && (server != DisplayServer::Wayland
+                || std::env::var("FREEFALL_WAYLAND_CAPTURE").is_ok_and(|v| v.eq_ignore_ascii_case("wlr")))
+        {
+            return Err("window session requires the Wayland portal".into());
+        }
         let probe = ProcProbe;
         let (keys_monitor, tx) = ChannelMonitor::new();
         let mut stops = StopMethods::default();
@@ -595,8 +666,12 @@ mod linux {
         // Only Private mode builds element tables. GUI approval checks focus separately.
         let mut atspi = match private {
             Some(_) => Some(
-                atspi_dbus::DbusSource::connect()
-                    .map_err(|err| format!("Private mode needs the AT-SPI bus (at-spi2-core): {err}"))?,
+                (if window_session {
+                    atspi_dbus::DbusSource::for_confirmation()
+                } else {
+                    atspi_dbus::DbusSource::connect()
+                })
+                .map_err(|err| format!("Private mode needs the AT-SPI bus (at-spi2-core): {err}"))?,
             ),
             None => None,
         };
@@ -630,7 +705,7 @@ mod linux {
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
-                        ax: ax_backend(atspi),
+                        ax: ax_backend(atspi, None),
                         input,
                         probe: Box::new(ProcProbe),
                     },
@@ -648,6 +723,19 @@ mod linux {
                     _ => None,
                 };
                 // The window token is kept per --private name (`restore`).
+                let pinned = if window_session {
+                    Some(atspi::single_window(
+                        atspi.as_mut().ok_or("no accessibility bus")?,
+                        target.ok_or("no target")?,
+                        &probe,
+                    )?)
+                } else {
+                    None
+                };
+                let instance = pinned.as_ref().zip(target).and_then(|(window, t)| {
+                    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+                    Some(restore::instance_name(boot.trim(), t, window))
+                });
                 let window_for = private.filter(|_| target.is_some());
                 let prefer_wlr = std::env::var("FREEFALL_WAYLAND_CAPTURE").is_ok_and(|v| v.eq_ignore_ascii_case("wlr"));
                 let prefer_wlr_input =
@@ -666,7 +754,9 @@ mod linux {
                     };
                     (Box::new(cap), inp)
                 } else {
-                    match portal_dbus::Portal::connect().and_then(|p| p.start(window_for, mode == Mode::Drive)) {
+                    match portal_dbus::Portal::connect()
+                        .and_then(|p| p.start_scoped(window_for, mode == Mode::Drive, instance.as_deref()))
+                    {
                         Ok(mut session) => {
                             let fd = session.fd.take().ok_or("no PipeWire remote")?;
                             let frames = frame_source(fd, &session.stream, target.is_some())?;
@@ -718,7 +808,7 @@ mod linux {
                 Ok(Real {
                     backends: Backends {
                         capture,
-                        ax: ax_backend(atspi),
+                        ax: ax_backend(atspi, pinned),
                         input,
                         probe: Box::new(ProcProbe),
                     },
@@ -731,9 +821,13 @@ mod linux {
         }
     }
 
-    fn ax_backend(atspi: Option<atspi_dbus::DbusSource>) -> Box<dyn Accessibility> {
+    fn ax_backend(atspi: Option<atspi_dbus::DbusSource>, pinned: Option<atspi::ObjRef>) -> Box<dyn Accessibility> {
         match atspi {
-            Some(src) => Box::new(ax::AtspiAx::new(src, Box::new(ProcProbe))),
+            Some(src) => {
+                let mut ax = ax::AtspiAx::new(src, Box::new(ProcProbe));
+                ax.window = pinned;
+                Box::new(ax)
+            }
             None => Box::new(NoAccessibility),
         }
     }
@@ -842,7 +936,7 @@ mod linux {
 
     #[cfg(feature = "pipewire")]
     fn frame_source(
-        fd: zbus::zvariant::OwnedFd,
+        fd: zbus::OwnedFd,
         stream: &crate::portal::Stream,
         private: bool,
     ) -> Result<Box<dyn portal_dbus::FrameSource>, String> {
@@ -851,7 +945,7 @@ mod linux {
 
     #[cfg(not(feature = "pipewire"))]
     fn frame_source(
-        _fd: zbus::zvariant::OwnedFd,
+        _fd: zbus::OwnedFd,
         _stream: &crate::portal::Stream,
         _private: bool,
     ) -> Result<Box<dyn portal_dbus::FrameSource>, String> {
@@ -866,6 +960,31 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn window_session_is_explicit_and_never_drive() {
+        let mut args = s(&[
+            "--mode",
+            "background",
+            "--private",
+            "pid:12",
+            "--text",
+            "--drive",
+            "--then",
+            "verify",
+        ]);
+        let (a, tasks) = window_args(&args).unwrap();
+        assert_eq!(a.mode, Mode::Background);
+        assert_eq!(tasks, ["verify"]);
+        args.push("--yes".into());
+        assert!(window_args(&args).is_err());
+        args.pop();
+        args[1] = "drive".into();
+        assert!(window_args(&args).is_err());
+        args[1] = "background".into();
+        args[3] = "chrome".into();
+        assert!(window_args(&args).is_err());
     }
 
     #[test]
