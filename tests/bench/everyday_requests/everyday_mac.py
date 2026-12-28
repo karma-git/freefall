@@ -3,7 +3,8 @@
 It stands where the Freefall app's client would: it takes the brain's
 `computer.commands`, changes its own state the way the Mac client would
 (Background: `open` launches without coming to the front, and keys go to the
-app last opened or clicked; Drive: `open` brings the app forward), answers
+app last opened or clicked, unless the line carries `activate`; Drive: `open`
+brings the app forward), answers
 each command, and sends a new screen frame whose picture is a function of that
 state. A command that changes nothing sends the same picture again (a
 heartbeat), so the brain's "did the screen move" checks see what a real
@@ -65,6 +66,9 @@ class FakeMac:
     finder_window: str | None = None
     typed: dict[str, str] = field(default_factory=dict)
     opens: list[str] = field(default_factory=list)
+    # Background opens the brain sent with `activate` to bring an app the task
+    # already opened forward (not the model opening it again).
+    activated: list[str] = field(default_factory=list)
     pressed: list[tuple[str, str]] = field(default_factory=list)  # (app, chord)
     lines: list[str] = field(default_factory=list)  # every command line the brain sent
 
@@ -121,25 +125,27 @@ class FakeMac:
         else:
             self.typed[app] = self.typed.get(app, "") + text
 
-    def run(self, line: str) -> tuple[bool, str | None, dict]:
-        """Apply one command line; (ok, error, observed)."""
+    def run(self, line: str, activate: bool = False) -> tuple[bool, str | None, dict]:
+        """Apply one command line; (ok, error, observed). `activate`: the
+        item's flag (a Background open brings the app or folder forward)."""
         self.lines.append(line)
         verb, _, rest = line.partition(" ")
         observed: dict = {"via": "pid-events" if self.mode == "background" else "hid-events"}
         if verb == "open":
             name = shlex.split(rest)[0]
+            forward = self.mode == "drive" or (self.mode == "background" and activate)
             if name in FOLDERS or name.lower() in {f.lower() for f in FOLDERS}:
                 self.finder_window = name.capitalize()
                 self.running.add("Finder")
-                if self.mode == "drive":
+                if forward:
                     self.front = "Finder"
                 return True, None, {"via": "workspace", "open": "folder"}
             app = self._app(name)
             if app is None:
                 return False, "open_not_found", {}
-            self.opens.append(app)
+            (self.activated if activate and app in self.opens else self.opens).append(app)
             self.running.add(app)
-            if self.mode == "drive":
+            if forward:
                 self.front = app
                 return True, None, {"via": "workspace", "open": "app", "opened_app": app}
             self.key_app = app  # Background: keys go to the app just opened

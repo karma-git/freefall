@@ -1,0 +1,39 @@
+{
+  "id": "real-244-storage-settings",
+  "goal": "show me how much storage I have left",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "System Settings"
+        }
+      }
+    ]
+  },
+  "check": {
+    "window_title": {
+      "app": "System Settings",
+      "contains": "Storage"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "x-apple.systempreferences:com.apple.settings.Storage"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

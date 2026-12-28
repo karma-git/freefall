@@ -1,10 +1,6 @@
-"""Pointer lane: the move threshold must compare against the last sent point.
+"""Measure moves from the last commanded point, including clicks and drags."""
 
-A step smaller than MOVE_MIN_PX is dropped on purpose, but the pointer only
-moves when a `move` line is sent. Remembering a dropped step as the new
-reference makes every later small step look small too, so slow motion never
-reaches the target.
-"""
+import pytest
 
 from freefall.point.gestures import Gesture, Lane
 from freefall.point.wire import Rect
@@ -25,3 +21,30 @@ def test_jitter_around_the_last_sent_point_is_still_dropped():
     assert lane.lines(Gesture("move", 0.5033, 0.5)) == []  # 1 px
     assert lane.lines(Gesture("move", 0.5, 0.5)) == []  # back to the sent point
     assert lane.cursor == (150, 100)
+
+
+@pytest.mark.parametrize("kind", ["click", "double", "right", "scroll"])
+def test_move_back_after_a_press_or_scroll(kind):
+    lane = Lane(Rect(0, 0, 300, 200))
+    assert lane.lines(Gesture("move", 0, 0.5)) == ["move 0 100"]
+    assert lane.lines(Gesture(kind, 0.5, 0.5, ticks=1))
+    assert lane.cursor == (150, 100)
+    assert lane.lines(Gesture("move", 0, 0.5)) == ["move 0 100"]
+
+
+def test_a_pending_hold_does_not_hide_a_move_to_the_same_point():
+    lane = Lane(Rect(0, 0, 300, 200), cursor=(0, 100))
+    assert lane.lines(Gesture("hold", 0.5, 0.5)) == []
+    assert lane.lines(Gesture("move", 0.5, 0.5)) == ["move 150 100"]
+    assert not lane.held
+
+
+def test_short_release_clicks_at_the_start_but_a_drag_ends_at_the_release():
+    lane = Lane(Rect(0, 0, 300, 200))
+    assert lane.lines(Gesture("hold", 0.5, 0.5)) == []
+    # Three pixels count as a move but are too short for a drag.
+    assert lane.lines(Gesture("release", 0.51, 0.5)) == ["click 150 100"]
+    assert lane.lines(Gesture("move", 0.51, 0.5)) == ["move 153 100"]
+    assert lane.lines(Gesture("hold", 0.5, 0.5)) == []
+    assert lane.lines(Gesture("release", 0.6, 0.5)) == ["drag 150 100 180 100"]
+    assert lane.lines(Gesture("move", 0.6, 0.5)) == []

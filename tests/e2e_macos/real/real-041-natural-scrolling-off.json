@@ -1,0 +1,44 @@
+{
+  "id": "real-041-natural-scrolling-off",
+  "goal": "turn off natural scrolling",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "com.apple.swipescrolldirection",
+          "type": "bool",
+          "value": "true"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "NSGlobalDomain",
+      "key": "com.apple.swipescrolldirection",
+      "value": "0"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "com.apple.swipescrolldirection",
+        "type": "bool",
+        "value": "false"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

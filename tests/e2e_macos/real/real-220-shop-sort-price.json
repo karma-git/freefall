@@ -1,0 +1,48 @@
+{
+  "id": "real-220-shop-sort-price",
+  "goal": "sort these results by price, lowest first",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.amazon.com/s?k=usb-c+cable"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 6
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "amazon.",
+        "s=price-asc-rank"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.amazon.com/s?k=usb-c+cable&s=price-asc-rank"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

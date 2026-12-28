@@ -1,0 +1,63 @@
+{
+  "id": "real-213-maps-walking",
+  "goal": "show me walking directions from Times Square to Central Park",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.google.com/maps"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 6
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "/maps/dir/",
+        "times",
+        "central",
+        "!3e2"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.google.com/maps/dir/Times+Square/Central+Park/data=!4m2!4m1!3e2"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "Times",
+      "role": "AXTextField"
+    },
+    {
+      "reason": "presses Return",
+      "line": "Central",
+      "role": "AXTextField"
+    }
+  ]
+}

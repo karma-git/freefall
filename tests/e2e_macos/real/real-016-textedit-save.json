@@ -1,0 +1,43 @@
+{
+  "id": "real-016-textedit-save",
+  "goal": "Open TextEdit, write Meeting at 3pm in a new document and save it as meeting in Documents",
+  "app": "TextEdit",
+  "tags": [
+    "textedit",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public video review, Dec 2026: typing into TextEdit did not work (public #2596)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "file_contains": {
+          "path": "~/Documents/meeting.rtf",
+          "text": "Meeting at 3pm"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/Documents/meeting.txt",
+          "text": "Meeting at 3pm"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/Documents/meeting.rtf",
+        "text": "{\\rtf1 Meeting at 3pm}\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

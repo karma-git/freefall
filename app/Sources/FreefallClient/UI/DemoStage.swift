@@ -85,7 +85,7 @@ public struct BuddySheetView: View {
                                 if s.0 != .idle {
                                     LabelPill(state: s.0, text: s.1, time: t, onStop: {})
                                 } else {
-                                    Color.clear.frame(height: 26)
+                                    Color.clear.frame(height: LabelPill.stopHit + 4)
                                 }
                             }
                         }

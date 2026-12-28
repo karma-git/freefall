@@ -23,10 +23,16 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   CARGO_TERM_COLOR: never
 
+# Linux jobs run on the runner named by the repository variable LINUX_RUNNER (a JSON
+# string or list), or on ubuntu-latest when it is unset. Public repos, Dependabot runs and
+# pull requests from forks always use ubuntu-latest, so outside code never runs on a
+# self-hosted runner. rust-ubuntu uses LINUX_RUNNER_HEAVY when it is set. linux-e2e
+# builds the AppImage in Docker, so it runs only on LINUX_RUNNER_DOCKER, else on
+# ubuntu-latest: never on a self-hosted runner without Docker.
 jobs:
   lint:
     name: lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -42,7 +48,7 @@ jobs:
 
   schema:
     name: schema
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -110,6 +116,10 @@ jobs:
           rustup target add x86_64-pc-windows-msvc --toolchain "$RUST_TOOLCHAIN"
       - name: Clippy (warnings are errors) and every client test, end to end with the real brain
         if: runner.os != 'Windows'
+        env:
+          # The backtracking timing guard: its pull request set on pull
+          # requests, the full set on pushes to main and manual runs (Makefile).
+          BACKTRACKING: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
         run: make ci-rust
       - name: Clippy and client tests (Windows)
         if: runner.os == 'Windows'
@@ -141,7 +151,8 @@ jobs:
   # AppImage build (never uploaded). Linux only, so no make target.
   linux-e2e:
     name: linux-e2e
-    runs-on: ubuntu-latest
+    # The AppImage step needs Docker: only LINUX_RUNNER_DOCKER, never LINUX_RUNNER.
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER_DOCKER) || '"ubuntu-latest"') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -151,6 +162,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: System packages (virtual display, accessibility bus, GTK, PipeWire headers)
+        if: runner.environment == 'github-hosted'
         run: |
           # Nothing comes from the runner's preinstalled packages.microsoft.com
           # source; drop it so an outage there cannot fail apt-get update.
@@ -158,20 +170,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb at-spi2-core dbus dbus-x11 \
             python3-gi gir1.2-gtk-3.0 libpipewire-0.3-dev clang
+      # A venv in the job's temp folder, so nothing is installed into the runner's shared
+      # Python, and RUSTUP_TOOLCHAIN for this job instead of changing the rustup default.
       - name: Install the brain for the client run
         run: |
-          python -m pip install --disable-pip-version-check -e ".[dev]"
-          echo "FREEFALL_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          python -m venv "$RUNNER_TEMP/brain-venv"
+          "$RUNNER_TEMP/brain-venv/bin/python" -m pip install --disable-pip-version-check -e ".[dev]"
+          echo "FREEFALL_PYTHON=$RUNNER_TEMP/brain-venv/bin/python" >> "$GITHUB_ENV"
       - name: Rust toolchain (pinned)
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
-          rustup default "$RUST_TOOLCHAIN"
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
       - name: Real X11 and AT-SPI backends against Xvfb and two GTK windows
         run: clients/linux/scripts/e2e.sh
       - name: Wayland capture build (PipeWire)
         run: cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
-      - name: AppImage with the bundled brain (built, never uploaded)
-        run: clients/linux/packaging/build-appimage.sh
+      - name: AppImage with the bundled brain (built on Ubuntu 22.04 in Docker, never uploaded)
+        # As the release builds it: on 22.04, whose glibc 2.35 build-appimage.sh
+        # requires. The job itself stays on ubuntu-latest: on 22.04 the
+        # GTK fixture's accessibility bridge aborts on Action.GetActions.
+        run: clients/linux/packaging/build-appimage-22.04.sh
 
   swift:
     name: swift
@@ -208,7 +226,7 @@ jobs:
 
   gitleaks:
     name: gitleaks
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -223,7 +241,7 @@ jobs:
 
   audit:
     name: audit
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -237,7 +255,7 @@ jobs:
 
   workflows:
     name: workflows
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -251,8 +269,9 @@ jobs:
 
   leak-scan:
     name: leak-scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
+    # export_public.py --check runs the full pytest suite on the exported tree, which takes over 10 min on 4 shared self-hosted cores.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -265,8 +284,10 @@ jobs:
 
   dependency-review:
     name: dependency-review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    # The dependency review API answers 403 on a private repo without GitHub Code Security,
+    # so the dev repo skips it; the public repo still runs it on every pull request.
+    if: github.event_name == 'pull_request' && !github.event.repository.private
+    runs-on: ${{ fromJSON((github.event.repository.private && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_RUNNER) || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -1,0 +1,32 @@
+{
+  "id": "real-028-bluetooth-settings",
+  "goal": "open Bluetooth settings",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #1297: a System Settings sidebar click does nothing in Background",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_title": {
+      "app": "System Settings",
+      "contains": "Bluetooth"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "x-apple.systempreferences:com.apple.BluetoothSettings"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

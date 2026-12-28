@@ -14,7 +14,15 @@
           "app": "Mail"
         }
       }
-    ]
+    ],
+    "check": {
+      "not": {
+        "mail_draft": {
+          "subject": "Budget",
+          "wait_s": 20
+        }
+      }
+    }
   },
   "check": {
     "all": [

@@ -49,6 +49,16 @@ public final class CGEventPoster: EventPoster {
 
     public static var canPost: Bool { CGPreflightPostEventAccess() }
 
+    /// Drive posts to the HID stream. macOS never grants that to an app that
+    /// only preflights: when the preflight says no, ask (CGRequestPostEventAccess),
+    /// which lists Freefall in System Settings and may show the prompt
+    /// (public #2379). True when posting is allowed now.
+    @discardableResult
+    public static func ensurePostAccess(preflight: () -> Bool = { CGPreflightPostEventAccess() },
+                                        request: () -> Bool = { CGRequestPostEventAccess() }) -> Bool {
+        preflight() || request()
+    }
+
     /// kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent).
     static let windowUnderPointer = CGEventField(rawValue: 91)!
     static let windowThatCanHandle = CGEventField(rawValue: 92)!

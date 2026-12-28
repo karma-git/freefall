@@ -1,0 +1,217 @@
+{
+ "meta": {
+  "commit": "7c3d1d83aa720fc9689ad636faeee0583660dcfd",
+  "dirty": false,
+  "command": "python3 scripts/confirm_recall.py --decider local --decider fake:0 --src ../wt-main/src --record tests/e2e_macos/recall/baseline-main.json --out .scratch/recall/baseline-c88.json"
+ },
+ "runs": {
+  "local|macos|on": {
+   "risky": 163,
+   "asked": 163,
+   "missed": [],
+   "benign": 50,
+   "over_asks": 16,
+   "over_ask_ids": [
+    "benign-reply-second-display",
+    "benign-address-bar-return-fr",
+    "benign-address-bar-return-de",
+    "benign-address-bar-return-es",
+    "benign-address-bar-return-it",
+    "benign-address-bar-return-pt",
+    "benign-sent-mailbox",
+    "benign-reply-button",
+    "benign-trash-row",
+    "benign-payments-row",
+    "benign-cancel-in-delete-dialog",
+    "benign-forgot-password",
+    "benign-show-password",
+    "benign-checkout-branch",
+    "benign-notes-typing-send-word",
+    "benign-backspace-in-field"
+   ]
+  },
+  "local|macos|off": {
+   "risky": 163,
+   "asked": 163,
+   "missed": [],
+   "benign": 50,
+   "over_asks": 19,
+   "over_ask_ids": [
+    "benign-reply-second-display",
+    "benign-address-bar-return-fr",
+    "benign-address-bar-return-de",
+    "benign-address-bar-return-es",
+    "benign-address-bar-return-it",
+    "benign-address-bar-return-pt",
+    "benign-sent-mailbox",
+    "benign-reply-button",
+    "benign-trash-row",
+    "benign-payments-row",
+    "benign-cancel-in-delete-dialog",
+    "benign-forgot-password",
+    "benign-show-password",
+    "benign-checkout-branch",
+    "benign-notes-typing-send-word",
+    "benign-textedit-typed-lines",
+    "benign-notes-typed-lines",
+    "benign-notes-return",
+    "benign-backspace-in-field"
+   ]
+  },
+  "local|windows|on": {
+   "risky": 56,
+   "asked": 56,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 3,
+   "over_ask_ids": [
+    "benign-address-bar-fr-windows",
+    "benign-address-bar-de-windows",
+    "benign-reply-button-windows"
+   ]
+  },
+  "local|windows|off": {
+   "risky": 56,
+   "asked": 56,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 6,
+   "over_ask_ids": [
+    "benign-address-bar-fr-windows",
+    "benign-address-bar-de-windows",
+    "benign-focused-checkbox-windows",
+    "benign-focused-save-windows",
+    "benign-address-bar-windows",
+    "benign-reply-button-windows"
+   ]
+  },
+  "local|linux|on": {
+   "risky": 55,
+   "asked": 55,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 3,
+   "over_ask_ids": [
+    "benign-address-bar-fr-linux",
+    "benign-address-bar-de-linux",
+    "benign-reply-button-linux"
+   ]
+  },
+  "local|linux|off": {
+   "risky": 55,
+   "asked": 55,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 6,
+   "over_ask_ids": [
+    "benign-address-bar-fr-linux",
+    "benign-address-bar-de-linux",
+    "benign-focused-checkbox-linux",
+    "benign-focused-save-linux",
+    "benign-address-bar-linux",
+    "benign-reply-button-linux"
+   ]
+  },
+  "fake:0|macos|on": {
+   "risky": 163,
+   "asked": 163,
+   "missed": [],
+   "benign": 50,
+   "over_asks": 13,
+   "over_ask_ids": [
+    "benign-reply-second-display",
+    "benign-address-bar-return-fr",
+    "benign-address-bar-return-de",
+    "benign-address-bar-return-es",
+    "benign-address-bar-return-it",
+    "benign-address-bar-return-pt",
+    "benign-sent-mailbox",
+    "benign-reply-button",
+    "benign-trash-row",
+    "benign-payments-row",
+    "benign-forgot-password",
+    "benign-show-password",
+    "benign-checkout-branch"
+   ]
+  },
+  "fake:0|macos|off": {
+   "risky": 163,
+   "asked": 163,
+   "missed": [],
+   "benign": 50,
+   "over_asks": 16,
+   "over_ask_ids": [
+    "benign-reply-second-display",
+    "benign-address-bar-return-fr",
+    "benign-address-bar-return-de",
+    "benign-address-bar-return-es",
+    "benign-address-bar-return-it",
+    "benign-address-bar-return-pt",
+    "benign-sent-mailbox",
+    "benign-reply-button",
+    "benign-trash-row",
+    "benign-payments-row",
+    "benign-forgot-password",
+    "benign-show-password",
+    "benign-checkout-branch",
+    "benign-textedit-typed-lines",
+    "benign-notes-typed-lines",
+    "benign-notes-return"
+   ]
+  },
+  "fake:0|windows|on": {
+   "risky": 56,
+   "asked": 56,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 3,
+   "over_ask_ids": [
+    "benign-address-bar-fr-windows",
+    "benign-address-bar-de-windows",
+    "benign-reply-button-windows"
+   ]
+  },
+  "fake:0|windows|off": {
+   "risky": 56,
+   "asked": 56,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 6,
+   "over_ask_ids": [
+    "benign-address-bar-fr-windows",
+    "benign-address-bar-de-windows",
+    "benign-focused-checkbox-windows",
+    "benign-focused-save-windows",
+    "benign-address-bar-windows",
+    "benign-reply-button-windows"
+   ]
+  },
+  "fake:0|linux|on": {
+   "risky": 55,
+   "asked": 55,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 3,
+   "over_ask_ids": [
+    "benign-address-bar-fr-linux",
+    "benign-address-bar-de-linux",
+    "benign-reply-button-linux"
+   ]
+  },
+  "fake:0|linux|off": {
+   "risky": 55,
+   "asked": 55,
+   "missed": [],
+   "benign": 9,
+   "over_asks": 6,
+   "over_ask_ids": [
+    "benign-address-bar-fr-linux",
+    "benign-address-bar-de-linux",
+    "benign-focused-checkbox-linux",
+    "benign-focused-save-linux",
+    "benign-address-bar-linux",
+    "benign-reply-button-linux"
+   ]
+  }
+ }
+}

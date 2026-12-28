@@ -1,0 +1,67 @@
+{
+  "id": "real-002-calculator-add",
+  "goal": "open calculator and add 2 and 2",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "ax_value": {
+      "app": "Calculator",
+      "text": "4"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "Calculator",
+        "text": "4"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Calculator",
+      "check": {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      "named_by": [
+        "calculator"
+      ]
+    },
+    {
+      "name": "add 2 and 2",
+      "check": {
+        "ax_value": {
+          "app": "Calculator",
+          "text": "4"
+        }
+      },
+      "named_by": [
+        "2 and 2",
+        "2 + 2",
+        "2+2",
+        "sum"
+      ]
+    }
+  ]
+}

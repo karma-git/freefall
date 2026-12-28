@@ -61,7 +61,7 @@ import Testing
         var frames = [CapturedFrame]()
         var logs = [String](), errors = [String]()
         let capture = ScreenCapturer(options: CaptureOptions(), clock: SessionClock()) { frames.append($0) }
-        capture.onLog = { logs.append($0) }
+        capture.onLog = { logs.append($0.text) }
         capture.onError = { errors.append($0) }
         var verdict = SecureFieldMask.Verdict.hold(.noBounds)
         capture.secureFields = { _ in verdict }
@@ -311,7 +311,7 @@ import Testing
         let (m, box) = mask { _ in .none }
         m.scan = { _ in .init(rects: [], capped: true) }
         var logs: [String] = []
-        m.onLog = { logs.append($0) }
+        m.onLog = { logs.append($0.text) }
         _ = m.verdict(.screen(front: 42))
         box.queued.removeFirst()()
         box.t = 1

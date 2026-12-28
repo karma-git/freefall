@@ -1,0 +1,45 @@
+{
+  "id": "real-243-dock-autohide",
+  "goal": "hide the Dock automatically",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "com.apple.dock",
+          "key": "autohide",
+          "type": "bool",
+          "value": "false"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "com.apple.dock",
+      "key": "autohide",
+      "value": "1"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "com.apple.dock",
+        "key": "autohide",
+        "type": "bool",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

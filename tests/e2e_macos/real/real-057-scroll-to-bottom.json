@@ -1,0 +1,60 @@
+{
+  "id": "real-057-scroll-to-bottom",
+  "goal": "scroll to the bottom of the page",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #3026: scroll reports success without moving the page",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/long.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_is": {
+      "path": "~/E2E/site-marks/bottom",
+      "text": "yes"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/bottom",
+        "text": "yes"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

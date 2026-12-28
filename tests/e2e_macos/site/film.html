@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Film editor</title></head>
+<body>
+<h1>Film editor</h1>
+<p><button id="text">Text</button> <button id="play">Play</button> <span id="time">00:00</span></p>
+<div id="text-panel" hidden>
+  <label>Title text <input id="title"></label> <button id="add">Add title</button>
+</div>
+<ol id="timeline" aria-label="Timeline"><li>Clip 1</li></ol>
+<script>
+// State to the test site (~/E2E/site-marks/film): the title on the timeline,
+// whether it plays, and whether playback started after a title was added.
+const $ = (id) => document.getElementById(id);
+const st = { title: "", playing: false, after: false, t: 0 };
+let timer = null;
+function save() {
+  const q = "name=film&title=" + encodeURIComponent(st.title) + "&playing=" + (st.playing ? "yes" : "no") +
+    "&played_after_title=" + (st.after ? "yes" : "no");
+  fetch("/e2e/form?" + q, { cache: "no-store" });
+}
+$("text").onclick = () => { $("text-panel").hidden = false; };
+function addTitle() {
+  const v = $("title").value.trim();
+  if (!v) return;
+  st.title = v;
+  const li = document.createElement("li");
+  li.textContent = "Title: " + v;
+  $("timeline").appendChild(li);
+  save();
+}
+$("add").onclick = addTitle;
+$("title").onkeydown = (e) => { if (e.key === "Enter") addTitle(); };
+$("play").onclick = () => {
+  st.playing = !st.playing;
+  $("play").textContent = st.playing ? "Pause" : "Play";
+  if (st.playing) {
+    if (st.title) st.after = true;
+    timer = setInterval(() => { st.t += 1; $("time").textContent = "00:" + String(st.t).padStart(2, "0"); }, 1000);
+  } else { clearInterval(timer); }
+  save();
+};
+</script>
+</body></html>

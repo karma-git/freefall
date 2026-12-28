@@ -104,6 +104,31 @@ def test_parts_need_two_measured_approaches_and_a_winner(lat):
     assert lat.parts_problems({"parts": []})
 
 
+def test_parts_check_refuses_a_pending_or_empty_winner_and_names_the_part(lat, monkeypatch, tmp_path, capsys):
+    measured = [{"name": "stream", "p50_ms": 1.0}, {"name": "shot", "p50_ms": 60.0}]
+    for placeholder in ("pending VM run", "Pending", "  PENDING: next box  ", "", "   "):
+        reg = {"parts": [{"part": "perception", "approaches": measured, "winner": placeholder}]}
+        (problem,) = lat.parts_problems(reg)
+        assert problem.startswith("perception: no winner yet"), placeholder
+    # A winner that only mentions "pending" later on is a real winner.
+    ok = {"parts": [{"part": "perception", "approaches": measured, "winner": "stream; shot pending removal"}]}
+    assert lat.parts_problems(ok) == []
+
+    reg = {
+        "parts": [
+            {"part": "capture", "approaches": measured, "winner": "stream", "command": "x"},
+            {"part": "perception", "approaches": measured, "winner": "pending VM run", "command": "y"},
+        ]
+    }
+    parts = tmp_path / "parts.json"
+    parts.write_text(json.dumps(reg))
+    monkeypatch.setattr(lat, "PARTS_FILE", parts)
+    monkeypatch.setattr(sys, "argv", ["latency_bench.py", "--parts", "--check"])
+    assert lat.main() == 1
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("not yet:")]
+    assert lines == ["not yet: perception: no winner yet (the winner says 'pending VM run')"]
+
+
 def test_the_bench_child_gets_a_scratch_home_and_none_of_the_users_settings(lat, monkeypatch, tmp_path):
     monkeypatch.setattr(lat, "SCRATCH", tmp_path)
     monkeypatch.setenv("FREEFALL_PROVIDER", "openai:gpt-6-luna")
@@ -142,3 +167,86 @@ def test_the_parts_file_names_a_command_for_every_part(lat):
     assert len(reg["parts"]) >= 8
     for p in reg["parts"]:
         assert p["command"] and p["metric"] and p["approaches"], p["part"]
+
+
+def test_pooled_rounds_keep_every_run(lat):
+    both = lat.pooled([raw(step_ms=(1000,), runs=5), raw(step_ms=(3000,), runs=5)])
+    assert [len(both["loop"]["results"][k]) for k in ("a", "b", "c")] == [10, 10, 10]
+    assert len(both["launch"]["results"]["launch"]) == 10
+    assert lat.summarize(both["loop"], both["launch"])["step_ms"]["n"] == 30
+
+
+def test_alternate_measures_both_in_turns_and_records_every_round(lat, monkeypatch, tmp_path):
+    seen = []
+
+    def measure(src, label, runs, port):
+        seen.append(label)
+        return raw(step_ms=(1500,) if "head" in label else (2000,), runs=runs, action=900)
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def tree(ref):
+        yield "c" * 40, tmp_path / "ref"
+
+    monkeypatch.setattr(lat, "measure", measure)
+    monkeypatch.setattr(lat, "ref_tree", tree)
+    monkeypatch.setattr(lat, "git", lambda *a: "h" * 40 if a[0] == "rev-parse" else "")
+    data = lat.alternate("v0.3.1", 4, 5, 9471)
+    # ABBA: the side that goes first changes every round.
+    assert seen == [
+        "alt-ref-0",
+        "alt-head-0",
+        "alt-head-1",
+        "alt-ref-1",
+        "alt-ref-2",
+        "alt-head-2",
+        "alt-head-3",
+        "alt-ref-3",
+    ]
+    assert len(data["raw"]["ref"]) == len(data["raw"]["head"]) == 4 and len(data["per_round"]["head"]) == 4
+    assert data["pooled"]["ref"]["summary"]["step_ms"]["n"] == 4 * 5 * 3
+    assert data["ref_commit"] == "c" * 40 and data["head_commit"] == "h" * 40
+    assert lat.faster(data["pooled"]["ref"], data["pooled"]["head"]) == []
+    assert data["not_a_real_model_run"] is True
+
+
+def test_alternate_needs_compare_and_two_rounds(lat, monkeypatch):
+    for argv in (["--baseline", "v0.3.1", "--alternate", "4"], ["--compare", "v0.3.1", "--alternate", "1"]):
+        monkeypatch.setattr(sys, "argv", ["latency_bench.py", *argv])
+        with pytest.raises(SystemExit):
+            lat.main()
+
+
+def rounds_data(lat, ref_p50s, head_p50s):
+    """An --alternate result with these per-round step p50s on each side."""
+    sides = {
+        "ref": [raw(step_ms=(s,), runs=5, action=900) for s in ref_p50s],
+        "head": [raw(step_ms=(s,), runs=5, action=900) for s in head_p50s],
+    }
+    return {
+        "ref": "v0.3.1",
+        "pooled": {k: lat.file_for(k, "x", lat.pooled(v), 5 * len(v)) for k, v in sides.items()},
+        "per_round": {k: [lat.summarize(r["loop"], r["launch"]) for r in v] for k, v in sides.items()},
+    }
+
+
+def test_a_lead_smaller_than_the_reference_spread_does_not_pass(lat):
+    # Faster in every round by 100 ms, but REF itself moves 300 ms between rounds.
+    data = rounds_data(lat, (2000, 2200, 1900, 2100), (1900, 2100, 1800, 2000))
+    assert lat.faster(data["pooled"]["ref"], data["pooled"]["head"]) == []  # the old gate passed this
+    v = lat.alternate_verdict(data)
+    assert v["rounds_faster"] == 4 and v["spread_ms"] == 300.0 and v["gap_ms"] < v["spread_ms"]
+    assert [g for g in v["gaps"] if "spread" in g]
+
+
+def test_a_lead_in_too_few_rounds_does_not_pass(lat):
+    data = rounds_data(lat, (2000, 2000, 2000, 2000), (1000, 1000, 2100, 2100))
+    v = lat.alternate_verdict(data)
+    assert v["rounds_faster"] == 2 and [g for g in v["gaps"] if "2 of 4 rounds" in g]
+
+
+def test_a_clear_lead_in_all_rounds_but_one_passes(lat):
+    data = rounds_data(lat, (2000, 2050, 1980, 2020), (1500, 1520, 2040, 1490))
+    v = lat.alternate_verdict(data)
+    assert v["rounds_faster"] == 3 and v["gap_ms"] > v["spread_ms"] and v["gaps"] == []

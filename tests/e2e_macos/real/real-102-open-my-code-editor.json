@@ -1,0 +1,38 @@
+{
+  "id": "real-102-open-my-code-editor",
+  "goal": "open my code editor",
+  "app": "Code editor",
+  "tags": [
+    "editor",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): a kind of app: the one installed code editor, or the most recently used of several",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Code editor"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Code editor"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Code editor"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

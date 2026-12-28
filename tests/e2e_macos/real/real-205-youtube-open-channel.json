@@ -1,0 +1,55 @@
+{
+  "id": "real-205-youtube-open-channel",
+  "goal": "open the channel that made this video",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 5
+        }
+      },
+      {
+        "web_action": {
+          "app": "Safari",
+          "action": "youtube.loaded"
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_any": [
+        "youtube.com/@rickastleyyt",
+        "youtube.com/channel/ucuaxfkgsw1l7xacfnd5jjow"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/@RickAstleyYT"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

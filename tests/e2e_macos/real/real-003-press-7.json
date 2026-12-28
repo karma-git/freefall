@@ -1,0 +1,50 @@
+{
+  "id": "real-003-press-7",
+  "goal": "press 7",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "keyboard",
+    "shortcut"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10); typed 77 there",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calculator"
+        }
+      },
+      {
+        "open_app": {
+          "app": "Calculator"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "ax_value": {
+      "app": "Calculator",
+      "text": "7"
+    }
+  },
+  "oracle": [
+    {
+      "ax_set": {
+        "app": "Calculator",
+        "text": "7"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

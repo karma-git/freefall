@@ -26,46 +26,17 @@ if sys.platform == "win32":
 
 ISSUE = "issue #63"
 
-POSIX_UID = "the ChatGPT plan provider calls os.getuid, so it cannot run on Windows"
-POSIX_MODES = "checks POSIX file modes (0700 folders, 0600 files); Windows uses ACLs"
 TMP_PATH = "hard-codes /tmp, which Windows does not have"
 
 WINDOWS_KNOWN_FAILURES: dict[str, str] = {
     # tests/test_chatgpt_provider.py
-    "tests/test_chatgpt_provider.py::test_a_codex_that_cannot_turn_off_the_shell_is_refused": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_a_hung_turn_times_out_and_is_interrupted": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_app_server_must_prove_no_mcp_server_is_on": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_codex_gets_a_trimmed_environment_and_no_api_keys": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_codex_others_can_replace_is_refused": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_doctor_reports_presence_and_sign_in_without_tokens": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_find_codex_uses_trusted_folders_and_never_installs": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_launch_argv_turns_off_tools_and_mcp_servers": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_lines_written_as_text_still_go_to_the_parser": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_login_status_runs_only_the_cli": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_mcp_list_that_cannot_be_read_stops_the_launch": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_one_codex_process_serves_many_turns": POSIX_UID,
     "tests/test_chatgpt_provider.py::test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app": TMP_PATH,
-    "tests/test_chatgpt_provider.py::test_plugin_servers_seen_without_the_disable_flags_would_break_the_launch": POSIX_UID,
     "tests/test_chatgpt_provider.py::test_relative_empty_and_current_folder_path_entries_never_run": "PATH lookup differs on Windows (the current folder and PATHEXT)",
-    "tests/test_chatgpt_provider.py::test_shell_attempt_from_stub_fails_closed": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_signed_out_codex_fails_with_the_sign_in_hint": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_stub_process_round_trip_is_locked_down_on_the_wire": POSIX_UID,
-    "tests/test_chatgpt_provider.py::test_usual_install_folders_win_over_earlier_path_folders": POSIX_UID,
-    # tests/test_config_errors.py
-    "tests/test_config_errors.py::test_explicit_config_expands_home": "Path.home() on Windows ignores the HOME the test sets",
+    "tests/test_chatgpt_provider.py::test_stub_process_round_trip_is_locked_down_on_the_wire": (
+        "asserts mode 0700 on the Codex work folder; Windows reports 0777 for every folder and keeps it private with an ACL"
+    ),
     # tests/test_data_dir.py
-    "tests/test_data_dir.py::test_brain_still_refuses_a_dir_others_could_write": POSIX_MODES,
-    "tests/test_data_dir.py::test_brain_tightens_a_dir_others_could_only_read": POSIX_MODES,
-    "tests/test_data_dir.py::test_task_store_creates_a_private_data_dir": POSIX_MODES,
-    # tests/test_elements.py
-    "tests/test_elements.py::test_denied_element_text_never_reaches_the_client": TMP_PATH,
-    "tests/test_elements.py::test_element_command_cannot_bypass_confirmation": TMP_PATH,
-    "tests/test_elements.py::test_element_command_reaches_the_client_with_its_table": TMP_PATH,
-    "tests/test_elements.py::test_planner_gets_the_table_and_acts_by_id": TMP_PATH,
-    "tests/test_elements.py::test_stale_element_result_replans_on_a_newer_frame": TMP_PATH,
-    "tests/test_elements.py::test_tables_only_from_a_target_app_client": TMP_PATH,
     # tests/test_safety_tasks_capture.py
-    "tests/test_safety_tasks_capture.py::test_run_logs_are_owner_only": POSIX_MODES,
 }
 
 
@@ -91,6 +62,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 GATE_TESTS = ("tests/test_gate_", "tests/test_hold_", "tests/test_safety_tasks_capture.py")
 
 
+@pytest.fixture
+def unnamed_points_run(monkeypatch: pytest.MonkeyPatch):
+    """For a test about something else (settling, stuck runs, recovery, acks)
+    whose whole-screen session clicks at points no table element names: those
+    clicks run as in a Private-mode session instead of asking (loop.UNNAMED_POINT).
+    The floor itself is tested in test_unnamed_click_asks.py and
+    test_unnamed_click_tables.py, which never use this."""
+    from freefall.brain.loop import Brain
+
+    monkeypatch.setattr(Brain, "_unnamed_point", lambda self, cmd: "")
+
+
 @pytest.fixture(autouse=True)
 def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
     """Push to talk falls back to a speech model downloaded on this computer:
@@ -98,6 +81,16 @@ def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     would answer where the test expects an error. Tests that need one set
     FREEFALL_MODELS_DIR themselves."""
     monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
+
+
+@pytest.fixture(autouse=True)
+def _no_callers_data_dirs(monkeypatch: pytest.MonkeyPatch):
+    """The environment outranks a config file, so a data or runs folder set
+    in the shell that runs the tests would replace each test's temporary one:
+    a second run read the first run's catalog cache, and runs wrote outside
+    their temporary folder. Tests that need one set it themselves."""
+    monkeypatch.delenv("FREEFALL_DATA_DIR", raising=False)
+    monkeypatch.delenv("FREEFALL_RUNS_DIR", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -205,7 +198,11 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
                 f"a {platform} gate in a brain that reads key names like the OS running the test: "
                 f"call brain_host.as_brain_host(monkeypatch, {platform!r}) before building it"
             )
-        elif (platform == "windows") != brain_host.reads_windows_keys():
+        elif (platform == "windows") != brain_host.reads_windows_keys() and not (
+            # The Mac app may use a brain on a Windows PC (it names macos):
+            # a test that pins that host on purpose is host-independent.
+            platform == "macos" and brain_host.HOST == "windows"
+        ):
             host = "a Windows brain" if brain_host.reads_windows_keys() else "a Mac or Linux brain"
             problems.append(
                 f"a {platform} gate while the brain reads key names like {host}: "

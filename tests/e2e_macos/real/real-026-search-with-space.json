@@ -1,0 +1,59 @@
+{
+  "id": "real-026-search-with-space",
+  "goal": "search this site for new york",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #2539: typing text with a space is denied in a focused Safari web field",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/search.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "safari_url": {
+      "contains": "q=new+york"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/search.html?q=new+york"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "new york",
+      "role": "AXTextField"
+    }
+  ]
+}

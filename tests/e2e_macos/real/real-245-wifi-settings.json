@@ -1,0 +1,41 @@
+{
+  "id": "real-245-wifi-settings",
+  "goal": "open the Wi-Fi settings",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "System Settings"
+        }
+      }
+    ]
+  },
+  "check": {
+    "window_title": {
+      "app": "System Settings",
+      "contains": "Wi"
+    }
+  },
+  "oracle": [
+    {
+      "title_set": {
+        "app": "System Settings",
+        "title": "Wi‑Fi",
+        "url": "x-apple.systempreferences:com.apple.wifi-settings-extension"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

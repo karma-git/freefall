@@ -8,7 +8,9 @@ httpx fails with "Event loop is closed" before sending anything.
 
 import asyncio
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from loopback_http import LoopbackHTTPServer
 
 from freefall.providers._http import _origin, aclose_all, client, post_json, sse_json
 
@@ -56,7 +58,7 @@ def test_loopback_skips_proxy_but_remote_still_uses_it(monkeypatch):
             self.end_headers()
             self.wfile.write(body)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with LoopbackHTTPServer(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         local = f"http://127.0.0.1:{server.server_port}"
         for key in ("NO_PROXY", "no_proxy"):
@@ -80,7 +82,7 @@ def test_loopback_skips_proxy_but_remote_still_uses_it(monkeypatch):
 
 
 def test_pooled_client_is_not_reused_across_event_loops():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server = LoopbackHTTPServer(("127.0.0.1", 0), _Handler)
     server.daemon_threads = True
     server.block_on_close = False  # keep-alive handler threads outlive the test
     threading.Thread(target=server.serve_forever, daemon=True).start()

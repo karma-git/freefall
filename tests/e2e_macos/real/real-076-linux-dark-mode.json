@@ -1,0 +1,44 @@
+{
+  "id": "real-076-linux-dark-mode",
+  "goal": "turn on dark mode",
+  "app": "Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "the request list for v0.4.0: system settings tweaks (Linux)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "gsettings_set": {
+          "schema": "org.gnome.desktop.interface",
+          "key": "color-scheme",
+          "value": "'default'"
+        }
+      }
+    ]
+  },
+  "check": {
+    "gsettings_is": {
+      "schema": "org.gnome.desktop.interface",
+      "key": "color-scheme",
+      "value": "'prefer-dark'"
+    }
+  },
+  "oracle": [
+    {
+      "gsettings_set": {
+        "schema": "org.gnome.desktop.interface",
+        "key": "color-scheme",
+        "value": "'prefer-dark'"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

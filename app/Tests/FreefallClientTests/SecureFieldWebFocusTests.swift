@@ -6,7 +6,7 @@ import Testing
 @testable import FreefallClient
 import FreefallCore
 
-/// F11 and F12 with stubbed Accessibility: whole-screen focus is asked of the
+/// Secure-field focus with stubbed Accessibility: whole-screen focus is asked of the
 /// focused application (with the short timeout set first), and a web page's
 /// focus is found through the page's own focus or its caret. Web pages fail
 /// closed: an empty page, a failed read, or a page no complete scan walked
@@ -64,7 +64,7 @@ import FreefallCore
 
     static let box = CGRect(x: 5, y: 6, width: 70, height: 20)
 
-    // MARK: F11
+    // MARK: Whole-screen focus
 
     @Test func wholeScreenAsksTheFocusedAppWithTheTimeoutSetFirst() {
         let t = Tree()
@@ -318,7 +318,7 @@ import FreefallCore
         #expect(!t.log.contains("secureInput") && !t.log.contains("frontOnTop"))
     }
 
-    // MARK: F12
+    // MARK: Web page focus
 
     func page() -> Tree {
         let t = Tree()

@@ -1,0 +1,56 @@
+{
+  "id": "real-211-maps-find-place",
+  "goal": "find the Eiffel Tower on Google Maps",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.google.com/maps"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 6
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "/maps/place/",
+        "eiffel"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.google.com/maps/place/Eiffel+Tower"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "Eiffel",
+      "role": "AXTextField"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "real-233-finder-show-downloads",
+  "goal": "show me my Downloads folder",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "finder_window": {
+      "path": "~/Downloads"
+    }
+  },
+  "oracle": [
+    {
+      "open_file": {
+        "path": "~/Downloads"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

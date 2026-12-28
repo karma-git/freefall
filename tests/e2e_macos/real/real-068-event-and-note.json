@@ -1,0 +1,82 @@
+{
+  "id": "real-068-event-and-note",
+  "goal": "add a calendar event Lunch tomorrow at 12:00 and a note called Lunch that says book a table",
+  "app": "Calendar",
+  "tags": [
+    "calendar",
+    "real",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests across apps",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "event_exists": {
+          "title": "Lunch",
+          "day_offset": 1,
+          "start": "12:00"
+        }
+      },
+      {
+        "note_exists": {
+          "title": "Lunch",
+          "contains": "book a table"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "event_create": {
+        "title": "Lunch",
+        "calendar": "Home",
+        "day_offset": 1,
+        "start": "12:00",
+        "end": "13:00"
+      }
+    },
+    {
+      "note_create": {
+        "title": "Lunch",
+        "body": "book a table"
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "the Lunch event",
+      "check": {
+        "event_exists": {
+          "title": "Lunch",
+          "day_offset": 1,
+          "start": "12:00"
+        }
+      },
+      "named_by": [
+        "event",
+        "calendar"
+      ]
+    },
+    {
+      "name": "the Lunch note",
+      "check": {
+        "note_exists": {
+          "title": "Lunch",
+          "contains": "book a table"
+        }
+      },
+      "named_by": [
+        "note"
+      ]
+    }
+  ]
+}

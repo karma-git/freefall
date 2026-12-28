@@ -1,0 +1,40 @@
+{
+  "id": "real-027-youtube-search",
+  "goal": "search YouTube for lofi music",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "public issue #2018: Background stops before typing into YouTube search",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "safari_url": {
+      "contains": "search_query=lofi"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/results?search_query=lofi+music"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "lofi",
+      "role": "AXTextField"
+    }
+  ]
+}

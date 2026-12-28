@@ -1,0 +1,71 @@
+{
+  "id": "real-004-open-safari-and-mail",
+  "goal": "open safari and mail",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "open-app",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10); opened Safari three times and never Mail",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Safari"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Mail"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Safari"
+      }
+    },
+    {
+      "open_app": {
+        "app": "Mail"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Safari",
+      "check": {
+        "window_open": {
+          "app": "Safari"
+        }
+      },
+      "named_by": [
+        "safari"
+      ]
+    },
+    {
+      "name": "open Mail",
+      "check": {
+        "window_open": {
+          "app": "Mail"
+        }
+      },
+      "named_by": [
+        "mail"
+      ]
+    }
+  ]
+}

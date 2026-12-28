@@ -1,0 +1,45 @@
+{
+  "id": "real-078-linux-calculator",
+  "goal": "open the calculator and add 2 and 2",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "public issue #2418: Background gets an empty element table for GTK4 gnome-calculator",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "check": {
+    "ax_value": {
+      "app": "Calculator",
+      "text": "4"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "Calculator",
+        "text": "4"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

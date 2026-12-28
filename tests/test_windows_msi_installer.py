@@ -10,6 +10,7 @@ check all of that and remove it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -156,8 +157,9 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
 
 def test_no_new_program_ships_for_the_start_menu():
     # The only program the build copies in is the client; cmd.exe runs the launchers.
-    copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
-    assert copied == ["clients\\target\\release\\freefall-windows.exe"]
+    copied = re.findall(r"Copy-Item -LiteralPath (\S+) -Destination \(Join-Path \$Stage \"bin\"\)", SCRIPT)
+    assert copied == ["$Client[0]"], "only the client executable Cargo reported (public #455)"
+    assert not re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"[^\"]+\.exe\"\)", SCRIPT)
     assert 'foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\\freefall-brain.cmd"))' in SCRIPT
     assert '($Text -replace "`r?`n", "`r`n")' in SCRIPT, "launchers are written with CRLF"
 
@@ -184,7 +186,7 @@ def test_freefall_brain_cmd_works_by_name_from_path():
         '"bin\\freefall-brain.cmd"',
         '[Environment]::GetEnvironmentVariable("Path", "Machine")',
         "& where.exe $Name",
-        '@("freefall-brain.cmd", "freefall-windows.exe")',
+        '@("freefall.exe", "freefall-brain.cmd", "freefall-windows.exe")',
         'cmd.exe /d /c "freefall-brain.cmd --help"',
         "$env:Path = $OldPath",
         # Public #1131: bin\ is on the machine PATH and gone after uninstall;
@@ -363,3 +365,108 @@ def test_the_lock_tool_reads_and_writes_utf8():
     assert len(calls) >= 8
     for call in calls:
         assert 'encoding="utf-8"' in call, call
+
+
+LAUNCHER_TOOL = (PKG / "make_launcher.py").read_text(encoding="utf-8")
+
+
+def test_freefall_on_path_is_pips_launcher_and_cmd_never_parses_its_arguments():
+    """Public #2555, #2393, #2398: `freefall doctor` was "not recognized" after
+    the MSI. bin\\freefall.exe is the console-script launcher pip writes for
+    freefall.cli, made by the build venv's pip, pointed at the bundled
+    Python relative to itself. A .cmd with %* let cmd.exe parse the arguments a
+    second time, so `freefall run "a&calc"` ran calc; no launcher on PATH or in
+    the install folder passes %* to the brain's command line."""
+    assert not (PKG / "bin" / "freefall.cmd").exists()
+    assert "%*" not in START, "the Start menu launcher takes no arguments"
+    call = '& $Pip -I (Join-Path $Here "make_launcher.py") (Join-Path $Stage "bin")'
+    assert call in SCRIPT
+    assert SCRIPT.index(call) < SCRIPT.rindex("Remove-Item -LiteralPath $BuildVenv"), "pip is gone after the build venv"
+    assert '& (Join-Path $Stage "bin\\freefall.exe") --help' in SCRIPT, "the build runs it once"
+    assert LAUNCHER_TOOL.isascii()
+    assert 'DEFAULT_ENTRY = "freefall = freefall.cli:main"' in LAUNCHER_TOOL
+    assert 'DEFAULT_PYTHON = "..\\\\brain\\\\python\\\\python.exe"' in LAUNCHER_TOOL
+    assert "maker.executable = '\"<launcher_dir>\\\\' + args.python + '\" -I -B'" in LAUNCHER_TOOL
+    assert "from pip._vendor.distlib.scripts import ScriptMaker" in LAUNCHER_TOOL
+    for needle in (
+        '"bin\\freefall.exe"',
+        '@("freefall.exe", "freefall-brain.cmd", "freefall-windows.exe")',
+        'cmd.exe /d /c "freefall --help"',
+        """'/d /c freefall run "a&echo PWNED"'""",
+        "-Command freefall run 'a&echo PWNED'",
+        "subprocess.run([''freefall'', ''run'', ''a&echo PWNED'']",
+        '"(?m)^\\s*PWNED\\s*$"',
+        '"unrecognized arguments: $Arg"',
+    ):
+        assert needle in CHECK, needle
+
+
+_PROBE = """import json, sys
+
+
+def main():
+    print(json.dumps(sys.argv[1:]))
+    return 7
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="builds and runs pip's launcher on Windows")
+def test_the_freefall_launcher_hands_every_argument_on_whole(tmp_path):
+    """make_launcher.py as build-msi.ps1 runs it (a venv's pip), in a folder
+    with spaces, parentheses and &, for a probe entry point that prints its
+    arguments and exits 7, with a venv standing in for the bundled Python.
+    From cmd.exe, PowerShell and an argument list, `a&echo PWNED` arrives as
+    one argument and nothing else runs."""
+    import shutil
+    import venv
+
+    here = tmp_path / "Free fall (x86) & co"
+    (here / "bin").mkdir(parents=True)
+    venv.create(here / "brain" / "py", with_pip=True)
+    python = here / "brain" / "py" / "Scripts" / "python.exe"
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / "ffprobe.py").write_text(_PROBE, encoding="utf-8")
+    site = subprocess.run(
+        [python, "-I", "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.strip()
+    Path(site, "ffprobe.pth").write_text(str(probe) + "\n", encoding="utf-8")
+    made = subprocess.run(
+        [
+            python,
+            "-I",
+            PKG / "make_launcher.py",
+            here / "bin",
+            "--python",
+            "..\\brain\\py\\Scripts\\python.exe",
+            "--entry",
+            "freefall = ffprobe:main",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert made.returncode == 0, made.stderr
+    exe = here / "bin" / "freefall.exe"
+    assert b'#!"<launcher_dir>\\..\\brain\\py\\Scripts\\python.exe" -I -B' in exe.read_bytes()
+    assert str(tmp_path).encode() not in exe.read_bytes(), "no build-machine path in the launcher"
+    env = {**os.environ, "PATH": f"{here / 'bin'};{os.environ['PATH']}"}
+    want = ["run", "a&echo PWNED"]
+    ways = {
+        "cmd.exe": 'cmd.exe /d /c freefall run "a&echo PWNED"',
+        "PowerShell": "powershell.exe -NoProfile -NonInteractive -Command freefall run 'a&echo PWNED'; exit $LASTEXITCODE",
+    }
+    for way, line in ways.items():
+        done = subprocess.run(line, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        assert done.returncode == 7, (way, done.stdout, done.stderr)
+        assert done.stdout.splitlines() == [json.dumps(want)], (way, done.stdout, done.stderr)
+    tricky = ["run", "a&echo PWNED", 'say "hi" | more', "x^y <z> %PATH%", "trailing\\"]
+    found = shutil.which("freefall", path=str(here / "bin"))
+    assert found and Path(found).name.lower() == "freefall.exe"
+    done = subprocess.run([found, *tricky], env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 7, (done.stdout, done.stderr)
+    assert done.stdout.splitlines() == [json.dumps(tricky)], done.stdout

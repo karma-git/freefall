@@ -1,0 +1,32 @@
+{
+  "id": "real-111-windows-open-the-settings-app",
+  "goal": "open the settings app",
+  "app": "Settings",
+  "tags": [
+    "settings",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): Windows: the and app around the name",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Settings"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Settings"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -1,0 +1,39 @@
+{
+  "id": "real-120-settings-search-field",
+  "goal": "search System Settings for keyboard and open it",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): the System Settings search field (cmd+f), then the result",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "System Settings"
+        }
+      }
+    ]
+  },
+  "check": {
+    "window_title": {
+      "app": "System Settings",
+      "contains": "Keyboard"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

@@ -1,0 +1,71 @@
+{
+  "id": "real-012-safari-youtube-once",
+  "goal": "Safari, open YouTube",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "public video review, Dec 2026: the same YouTube tab opened four times back to back",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "safari_url": {
+          "contains": "youtube.com"
+        }
+      },
+      {
+        "tab_count": {
+          "app": "Safari",
+          "max": 2
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "youtube",
+      "role": "AXTextField"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "real-080-linux-files-and-terminal",
+  "goal": "open Files and Terminal",
+  "app": "Files",
+  "tags": [
+    "files",
+    "real",
+    "open-app",
+    "compound"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "the request list for v0.4.0: \"open X and Y\" on Linux",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Files"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Terminal"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Files"
+      }
+    },
+    {
+      "open_app": {
+        "app": "Terminal"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Files",
+      "check": {
+        "window_open": {
+          "app": "Files"
+        }
+      },
+      "named_by": [
+        "files"
+      ]
+    },
+    {
+      "name": "open Terminal",
+      "check": {
+        "window_open": {
+          "app": "Terminal"
+        }
+      },
+      "named_by": [
+        "terminal"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "id": "real-065-trois-reglages",
+  "goal": "Active le mode sombre, affiche les extensions de fichiers et mets le Dock à gauche",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "french",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French: 3 settings",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "type": "bool",
+          "value": "false"
+        }
+      },
+      {
+        "set_default": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "type": "string",
+          "value": "bottom"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "value": "1"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "value": "left"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleInterfaceStyle",
+        "type": "string",
+        "value": "Dark"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleShowAllExtensions",
+        "type": "bool",
+        "value": "true"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "com.apple.dock",
+        "key": "orientation",
+        "type": "string",
+        "value": "left"
+      }
+    }
+  ],
+  "timeout_s": 300,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "le mode sombre",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      "named_by": [
+        "sombre",
+        "dark"
+      ]
+    },
+    {
+      "name": "les extensions",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "value": "1"
+        }
+      },
+      "named_by": [
+        "extension"
+      ]
+    },
+    {
+      "name": "le Dock",
+      "check": {
+        "default_is": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "value": "left"
+        }
+      },
+      "named_by": [
+        "dock"
+      ]
+    }
+  ]
+}

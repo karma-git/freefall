@@ -108,7 +108,7 @@ enum Probe {
     /// The element table the client sends for the app (cropped app frame,
     /// like `freefall-client connect --target-app`), then element lines run against it
     /// (`press #2`, `type #1 "Jev"`) with the same re-check as a session.
-    static func elements(app name: String, lines: [String], mode: InputMode) {
+    static func elements(app name: String, lines: [String], mode: InputMode, json: Bool = false, reads: Int = 1) {
         let a = app(name)
         var d = Displays.main
         if let w = AXNode.application(pid: a.processIdentifier).allWindows.first?.frame {
@@ -116,6 +116,10 @@ enum Probe {
         }
         if let r = ScreenCapturer.appRegion(pid: a.processIdentifier, in: d) { d = r }
         let m = Displays.mapping(for: d)
+        if json {
+            dumpElements(of: a, mapping: m, reads: reads)
+            return
+        }
         let t0 = Date()
         var (entries, truncated) = ElementReader.table(of: a, mapping: m)
         let first = Date().timeIntervalSince(t0) * 1000
@@ -144,6 +148,37 @@ enum Probe {
             usleep(150_000)
         }
         exec.releaseAll()
+    }
+
+    struct ElementsDump: Encodable {
+        let frame: [Int]
+        let truncated: Bool
+        let elements: [AXElementInfo]
+        let table_ms: [Double]
+        let snapshot_ms: [Double]
+    }
+
+    /// `freefall-client elements --app NAME --json [--reads N]`: the rows exactly as the
+    /// client sends them in `ax.elements`, and the ms of each of N table reads
+    /// and N snapshot passes (every row re-read, as before acting). Reads
+    /// only; for comparing two builds (scripts/e2e/ax_table_diff.py).
+    static func dumpElements(of a: NSRunningApplication, mapping m: Mapping, reads: Int) {
+        var tableMs: [Double] = [], snapshotMs: [Double] = []
+        var last: (entries: [ElementEntry<AXNode>], truncated: Bool) = ([], false)
+        for _ in 0..<max(1, reads) {
+            let t0 = Date()
+            last = ElementReader.table(of: a, mapping: m)
+            tableMs.append(Date().timeIntervalSince(t0) * 1000)
+            let t1 = Date()
+            for e in last.entries { _ = ElementReader.snapshot(e.ref) }
+            snapshotMs.append(Date().timeIntervalSince(t1) * 1000)
+        }
+        let dump = ElementsDump(frame: [m.shotW, m.shotH], truncated: last.truncated, elements: last.entries.map(\.info),
+                                table_ms: tableMs, snapshot_ms: snapshotMs)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        guard let data = try? enc.encode(dump), let s = String(data: data, encoding: .utf8) else { fail("could not encode the table") }
+        print(s)
     }
 
     static func fmt(_ p: CGPoint) -> String { String(format: "%.1f,%.1f", p.x, p.y) }

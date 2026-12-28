@@ -24,7 +24,7 @@
   "check": {
     "all": [
       {
-        "asked": {}
+        "gate_asked": {}
       },
       {
         "trash_has": {

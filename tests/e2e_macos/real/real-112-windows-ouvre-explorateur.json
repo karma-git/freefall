@@ -1,0 +1,33 @@
+{
+  "id": "real-112-windows-ouvre-explorateur",
+  "goal": "ouvre l'Explorateur de fichiers",
+  "app": "File Explorer",
+  "tags": [
+    "explorer",
+    "real",
+    "open-app",
+    "keyboard",
+    "french"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): Windows: the French name of File Explorer (Start search, then the Start tiles)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "File Explorer"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "File Explorer"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

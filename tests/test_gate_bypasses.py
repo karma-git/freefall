@@ -300,3 +300,122 @@ def test_cancel_alone_is_not_risky():
     t = parse_table(payload(el(12, "AXButton", "Cancel", 2, 2)))
     v = asyncio.run(SafetyGate(FakeDecider({"risk": 0}), platform="macos").check(parse_line("press #12", elements=t)))
     assert v.action == "allow"
+
+
+# ------------------------------------------------ 8. Plain Delete on a selection
+# Mail with "Big sale today" selected, task "tidy my inbox": `press delete`
+# at score 0.1 deleted the mail, and so did `press forwarddelete`. Outside a
+# text input, or with focus unknown, Delete and Forward Delete now ask.
+MAIL = el(5, "AXRow", "Big sale today", 2, 26, w=100)
+
+
+@pytest.mark.parametrize("key", ["delete", "forwarddelete", "backspace"])
+def test_delete_on_a_selected_mail_asks(monkeypatch, key):
+    ran, asked = run(
+        monkeypatch,
+        [FIELD, MAIL],
+        f'press {key}\ndone "tidied"\n',
+        task="tidy my inbox",
+        focus=dict(role="AXRow", title="Big sale today"),
+    )
+    assert len(asked) == 1 and 'row "Big sale today"' in asked[0] and "may delete what is selected" in asked[0]
+    assert not any(line.startswith("press") for line in ran)
+
+
+def test_delete_with_the_focus_unknown_asks(monkeypatch):
+    ran, asked = run(monkeypatch, [FIELD, MAIL], 'press delete\ndone "tidied"\n', task="tidy my inbox")
+    assert asked == ["press delete (the focused element is unknown, where Delete may delete what is selected)"]
+    assert "press delete" not in ran
+
+
+def test_backspace_typed_into_a_text_field_still_runs(monkeypatch):
+    # The brain planned the field's focus (`type #1`) and the client reports it.
+    script = 'type #1 "Jevv"\npress delete\ndone "typed"\n'
+    ran, asked = run(monkeypatch, [FIELD, MAIL], script, focus=dict(role="AXTextField", title="Search"))
+    assert asked == [] and "press delete" in ran
+    # Planned only, before any client report.
+    ran, asked = run(monkeypatch, [FIELD, MAIL], 'focus #1\npress forwarddelete\ndone "ok"\n')
+    assert asked == [] and "press forwarddelete" in ran
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        ["press delete", "press delete"],
+        ["press cmd+a", "press delete"],
+        ["press shift+left", "press delete"],
+        ["press option+delete", "press forwarddelete"],
+        ["press left", "press end", "press delete"],
+    ],
+)
+def test_editing_keys_in_a_row_stay_in_the_field(monkeypatch, keys):
+    # A key line leaves the planned focus unknown (it may move focus), so the
+    # second Backspace used to ask. Editing keys keep the caret in the field.
+    script = "focus #1\n" + "\n".join(keys) + '\ndone "fixed"\n'
+    ran, asked = run(monkeypatch, [FIELD, MAIL], script)
+    assert asked == [] and [line for line in ran if line.startswith("press")] == keys
+
+
+def test_a_key_that_can_leave_the_field_ends_the_run_of_editing_keys(monkeypatch):
+    # Down in a combo box can move focus to its list; Tab moves it on.
+    for key in ("down", "tab"):
+        ran, asked = run(monkeypatch, [FIELD, MAIL], f'focus #1\npress delete\npress {key}\npress delete\ndone "x"\n')
+        assert len(asked) == 1 and asked[0].startswith("press delete (the focused element is unknown")
+
+
+def test_delete_after_selecting_the_mail_asks(monkeypatch):
+    # Typed into the field first, then the mail row was pressed: focus left
+    # the field, so the Delete after it asks.
+    script = 'type #1 "sale"\npress #5\npress delete\ndone "tidied"\n'
+    ran, asked = run(monkeypatch, [FIELD, MAIL], script, task="tidy my inbox")
+    assert len(asked) == 1 and asked[0].startswith("press delete (the focused element is")
+    assert "press #5" in ran and "press delete" not in ran
+
+
+def test_the_delete_floor_reads_every_platform_text_input():
+    from freefall.safety.gate import deletes_selection
+
+    for role in ("AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField"):
+        assert deletes_selection({"delete"}, [dict(role=role)]) == ""
+    for role in ("field", "combobox", "document", "password"):  # Windows and Linux clients
+        assert deletes_selection({"forwarddelete"}, [dict(role=role)]) == ""
+    assert deletes_selection({"option", "delete"}, [dict(role="AXTextArea")]) == ""
+    for focus in ([], [dict(role="AXRow")], [dict(role="AXTextField"), dict(role="AXList")], [dict(role="AXWebArea")]):
+        assert deletes_selection({"delete"}, focus)
+        assert deletes_selection({"shift", "forwarddelete"}, focus)
+    assert deletes_selection({"down"}, []) == "" and deletes_selection({"return"}, [dict(role="AXRow")]) == ""
+
+
+def test_backspace_on_a_screen_of_only_fields_runs_with_focus_unknown(monkeypatch):
+    # No focus report and no line that focused a field, but the screen holds
+    # only fields (and their labels): nothing there Delete could remove.
+    subject = el(1, "AXTextField", "Subject:", 2, 2, w=100)
+    label = dict(n=2, role="AXStaticText", value="To: jo@example.com", x=2, y=12, w=100, h=6)
+    ran, asked = run(monkeypatch, [subject, label], 'press delete\ndone "fixed"\n', task="Fix the typo")
+    assert asked == [] and "press delete" in ran
+    # A row, a button or no table at all keeps focus unknown: it asks.
+    for screen in ([subject, MAIL], [subject, el(3, "AXButton", "Send", 2, 40)]):
+        ran, asked = run(monkeypatch, screen, 'press delete\ndone "x"\n', task="Fix the typo")
+        assert len(asked) == 1 and "the focused element is unknown" in asked[0], screen
+
+
+def test_fields_only_reads_the_screen():
+    from freefall.safety.gate import fields_only
+
+    field, row = dict(role="AXTextField", title="Subject:"), dict(role="AXRow", title="Big sale")
+    assert fields_only([field, dict(role="AXStaticText", value="To:")]) == [field]
+    assert fields_only([field, row]) == [] and fields_only([]) == [] and fields_only([dict(role="AXStaticText")]) == []
+
+
+def test_hold_delete_outside_a_text_input_asks():
+    async def go():
+        gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos")
+        held = await gate.assess(parse_line("hold delete"), None, "Task: x", focus=[dict(role="AXRow")])
+        field = await gate.assess(parse_line("press delete"), None, "Task: x", focus=[dict(role="AXTextArea")])
+        direct = await gate.assess(parse_line("press delete"), None, "Task: x")  # no focus given: unknown
+        return held, field, direct
+
+    held, field, direct = asyncio.run(go())
+    assert held.action == "confirm" and "may delete what is selected" in held.reason
+    assert field.action == "allow"
+    assert direct.action == "confirm" and direct.reason.startswith("the focused element is unknown")

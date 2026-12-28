@@ -154,7 +154,7 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
                         state = data.get("state", state)
                     elif event["type"] == "computer.commands":
                         for c in data["cmds"]:
-                            ok, error, observed = mac.run(c["line"])
+                            ok, error, observed = mac.run(c["line"], activate=c.get("activate") is True)
                             result = dict(cmd_id=c["cmd_id"], at=now(), ok=ok, observed=observed)
                             if error:
                                 result["error"] = error

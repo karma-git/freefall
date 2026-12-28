@@ -132,3 +132,23 @@ private func step(_ id: String, _ line: String) -> Step {
     let back = try JSONDecoder().decode([TaskRecord].self, from: try #require(HistoryStore.encoded([record], session: "s")))
     #expect(back[0].title == title && !back[0].titleIsRedacted)
 }
+
+@MainActor
+@Test func theCurrentTaskIsNeverAStaleActiveRecordOfAnEarlierSession() {
+    let s = onboardingState()  // its own settings, no history file read
+    // Left "active" when the app or the brain quit mid-task: one from an
+    // earlier session and one older record with no run at all.
+    s.tasks = [
+        TaskRecord(id: "a", run: "s_a/1", title: "crashed run", state: "active", started: Date(timeIntervalSince1970: 1000), mode: "background"),
+        TaskRecord(id: "b", title: "older crashed run", state: "active", started: Date(timeIntervalSince1970: 0), mode: "background"),
+    ]
+    s.brainSession = "s_b"
+    #expect(s.current == nil)
+
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "search YouTube"), session: "s_b", mode: "background", in: &s.tasks)
+    #expect(s.current?.title == "search YouTube")
+    #expect(s.current?.run == "s_b/1")
+
+    TaskBook.update(TaskUpdated(taskID: "1", state: "done", title: "search YouTube"), session: "s_b", mode: "background", in: &s.tasks)
+    #expect(s.current == nil)
+}

@@ -157,6 +157,48 @@ def test_busy_backend_is_a_failed_decider_not_an_answer(status):
     assert SECRET not in str(err.value)
 
 
+@pytest.mark.parametrize(
+    "status, error",
+    [
+        (429, {"code": "insufficient_quota", "type": "insufficient_quota"}),
+        (429, {"code": "billing_not_active"}),
+        (402, {}),
+    ],
+)
+def test_no_credit_left_fails_closed_and_says_so(status, error):
+    body = {"error": {**error, "message": f"quota for key {SECRET}"}}
+    with pytest.raises(MalformedDecision) as err:
+        decide(httpx.Response(status, json=body), questions=QUESTIONS[:1])
+    assert str(err.value) == f"Gemini Decisions answered HTTP {status} (no credit left)"
+    assert err.value.status == status
+
+
+def test_a_plain_429_stays_a_failed_decider_with_its_retry_after():
+    from freefall.providers.base import ProviderError
+
+    body = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": SECRET}}
+    with pytest.raises(ProviderError) as err:
+        decide(httpx.Response(429, headers={"Retry-After": "4"}, json=body), questions=QUESTIONS[:1])
+    assert str(err.value) == "Gemini Decisions answered HTTP 429"
+    assert err.value.status == 429 and err.value.retry_after == 4.0
+
+
+def test_the_gate_asks_on_a_no_credit_429_and_falls_back_on_a_plain_one(monkeypatch):
+    from brain_host import as_brain_host
+
+    from freefall.commands import parse_line
+    from freefall.safety.gate import SafetyGate
+
+    as_brain_host(monkeypatch, "macos")
+    d = GeminiDecider(api_key=SECRET, base_url="https://generativelanguage.googleapis.com/v1beta")
+    cmd = parse_line("click 500 300")
+    for error, action in (({"code": "insufficient_quota"}, "confirm"), ({"status": "RESOURCE_EXHAUSTED"}, "allow")):
+        with server(httpx.Response(429, json={"error": error})):
+            v = asyncio.run(SafetyGate(decider=d, platform="macos").check(cmd, None, "Task: open the weather app"))
+        assert v.action == action, (error, v.backend)
+        assert "googleapis" not in v.backend and SECRET not in v.backend
+
+
 def test_question_names_must_fit_the_api():
     with pytest.raises(ValueError):
         decide(httpx.Response(200, json=GOOD), questions=[Question("has space", "predicate", "x")])
@@ -177,7 +219,7 @@ def test_registry_and_models():
     assert get_decider("gemini-decision", cfg).model == "gemini-decision-2"
     assert get_decider("gemini-decision:gemini-decision-1", cfg).model == "gemini-decision-1"
     with pytest.raises(ValueError):
-        get_decider("gemini-decision:gemini-4-neon", cfg)
+        get_decider("gemini-decision:gemini-4-carbon", cfg)
     # Spelled like openai:gpt-6-luna (public #1564).
     assert get_decider("gemini:gemini-decision-2", cfg).model == "gemini-decision-2"
     with pytest.raises(ValueError):

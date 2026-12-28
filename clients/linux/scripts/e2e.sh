@@ -63,6 +63,11 @@ if ! read -r DISPLAY_NUM <"$SCRATCH/display" || [[ ! "$DISPLAY_NUM" =~ ^[0-9]+$ 
 fi
 printf 'Xvfb ready on display :%s\n' "$DISPLAY_NUM"
 export DISPLAY=":$DISPLAY_NUM"
+# Run from a Wayland desktop, the inherited session would win: GTK would open
+# the fixtures on the real screen, and the client would pick the Wayland
+# portal. Make the virtual X server the only display.
+unset WAYLAND_DISPLAY
+export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11
 
 # The accessibility bus (at-spi2-core). The registry daemon starts on demand.
 LAUNCHER=""

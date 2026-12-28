@@ -1,0 +1,43 @@
+{
+  "id": "real-043-accent-green",
+  "goal": "change the accent color to green",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleAccentColor",
+          "value": null
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "NSGlobalDomain",
+      "key": "AppleAccentColor",
+      "value": "3"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleAccentColor",
+        "type": "int",
+        "value": "3"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

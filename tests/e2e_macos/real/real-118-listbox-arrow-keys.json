@@ -1,0 +1,60 @@
+{
+  "id": "real-118-listbox-arrow-keys",
+  "goal": "choose Express shipping and confirm it",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): arrow keys in a list, then Return (the click path: the item, then Confirm)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/shipping.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_is": {
+      "path": "~/E2E/site-marks/shipping",
+      "text": "express"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/shipping",
+        "text": "express"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

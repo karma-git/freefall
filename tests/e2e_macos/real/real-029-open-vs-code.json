@@ -1,0 +1,32 @@
+{
+  "id": "real-029-open-vs-code",
+  "goal": "open VS Code",
+  "app": "Code editor",
+  "tags": [
+    "editor",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #3107: one word or a common name of an app opens nothing",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "front_app": {
+      "app": "Code editor"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Code editor"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -27,6 +27,12 @@ of separate tasks ("Do these:", "Tasks:", "To-dos:"). Any other heading
 the steps, the content or the context of one task, so the text is one task,
 planned whole, as before. The keep-going line is a whole line that says only
 that ("keep going if one fails"), never a request that mentions errors.
+
+A pasted Markdown checklist is a list too (public #3324): "- [ ] read
+new" is the task "read new", and an item already checked ("- [x] ...") is
+done, so it is not run again. It still counts as a list line, so a
+checklist with one open item runs that item alone, and one with every item
+checked runs nothing (the caller says so).
 """
 
 from __future__ import annotations
@@ -37,6 +43,10 @@ from dataclasses import dataclass, field
 
 MAX_ITEMS = 20
 ITEM = re.compile(r"^\s*(?:\d{1,2}[.)]|[-*•])\s+(?P<text>\S.*?)\s*$")
+# A Markdown task-list box at the start of an item: "[ ]" open, "[x]" done.
+BOX = re.compile(r"^\[(?P<mark>[ xX])\]\s+(?P<text>\S.*)$")
+# Said when every item of a checklist is already checked (public #3324).
+ALL_CHECKED = "nothing to do: every task in the list is already checked off"
 # A heading that only says "here are separate tasks": nothing in it a task
 # would need. "Steps:" or "In order:" introduce one procedure: not a list.
 HEADING = re.compile(
@@ -68,31 +78,38 @@ FAILED = "failed"
 class TaskList:
     items: list[str]
     keep_going: bool = False  # the list itself says to go on after a failed or refused task
+    checked: list[str] = field(default_factory=list)  # checklist items already done: not run
 
 
 def split(text: str) -> TaskList | None:
-    """The tasks of a list request, or None when `text` is one task."""
+    """The tasks of a list request, or None when `text` is one task. Its
+    `items` can be empty: a checklist with every item checked."""
     items: list[str] = []
+    checked: list[str] = []
     keep_going = False
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
     for i, line in enumerate(lines):
         if m := ITEM.match(line):
-            items.append(m["text"])
+            if box := BOX.match(m["text"]):
+                (items if box["mark"] == " " else checked).append(box["text"])
+            else:
+                items.append(m["text"])
         elif KEEP_GOING.match(line):
             keep_going = True
         elif i == 0 and HEADING.match(line):
             continue
         else:
             return None
-    if len(items) < 2 or len(items) > MAX_ITEMS:
+    if len(items) + len(checked) < 2 or len(items) > MAX_ITEMS:
         return None
-    return TaskList(items, keep_going)
+    return TaskList(items, keep_going, checked)
 
 
 def from_texts(texts: list[str]) -> TaskList:
     """The CLI's `--text`, once per task. One text may itself be a list
     (split above); a `--text "keep going if one fails"` is the list's own
-    say, not a task. Always at least one item when any text is given."""
+    say, not a task. At least one item when any text is given, unless that
+    one text is a checklist with every item checked."""
     texts = [t for t in texts if t and t.strip()]
     if len(texts) == 1:
         return split(texts[0]) or TaskList([texts[0].strip()])

@@ -290,17 +290,30 @@ pub fn to_bgr24(src: &Bgra) -> (u32, Vec<u8>) {
     (stride as u32, out)
 }
 
-/// Why Windows.Graphics.Capture cannot start, or None when it can (public
-/// #1266, from public #1013). `session`: this process's Windows session id;
-/// `supported`: what `GraphicsCaptureSession::IsSupported` returned. The
-/// check's own error is kept: it used to read as "not supported", which on
-/// Windows 11 sent people looking at their Windows version. Session 0 (an
-/// SSH or service logon) has no desktop to capture.
-pub fn capture_unavailable(session: Option<u32>, supported: Result<bool, String>) -> Option<String> {
+/// Why Windows.Graphics.Capture cannot start, or None when it can. Every
+/// answer but None fails the run closed: there is no other way to capture.
+/// `session` is this process's Windows session id; `consent_allowed` is false
+/// when Windows' privacy settings deny programmatic screen capture (the
+/// `graphicsCaptureProgrammatic` consent); `supported` is what
+/// `GraphicsCaptureSession::IsSupported` returned. Session 0 (an SSH or
+/// service logon) has no desktop and no DWM, so the call fails there with
+/// "the specified service is not installed": that is not an old Windows.
+pub fn capture_unavailable(
+    session: Option<u32>,
+    consent_allowed: bool,
+    supported: Result<bool, String>,
+) -> Option<String> {
     if session == Some(0) {
         return Some(
             "capture: this process runs in Windows session 0 (an SSH or service logon), which has no desktop \
              to capture. Run freefall-windows from a signed-in desktop session, or use --fake"
+                .into(),
+        );
+    }
+    if !consent_allowed {
+        return Some(
+            "capture: screen capture is turned off for apps in Windows Settings > Privacy & security \
+             (graphicsCaptureProgrammatic is denied); allow it there before running freefall-windows"
                 .into(),
         );
     }
@@ -392,28 +405,25 @@ mod tests {
     }
 
     #[test]
-    fn capture_in_session_zero_names_the_session_not_the_windows_version() {
-        let why = capture_unavailable(Some(0), Err("the specified service is not installed".into())).unwrap();
-        assert!(why.contains("session 0"), "{why}");
-        assert!(!why.contains("1903"), "{why}");
-    }
-
-    #[test]
     fn capture_reports_the_real_error_and_what_to_try() {
-        assert_eq!(capture_unavailable(Some(7), Ok(true)), None);
-        assert_eq!(capture_unavailable(None, Ok(true)), None);
-        let off = capture_unavailable(Some(7), Ok(false)).unwrap();
+        assert_eq!(capture_unavailable(Some(7), true, Ok(true)), None);
+        assert_eq!(capture_unavailable(None, true, Ok(true)), None);
+        let off = capture_unavailable(Some(7), true, Ok(false)).unwrap();
         assert!(
             off.contains("not available in this session") && off.contains("--fake"),
             "{off}"
         );
-        let why = capture_unavailable(Some(7), Err("Class not registered (0x80040154)".into())).unwrap();
+        let why = capture_unavailable(Some(7), true, Err("Class not registered (0x80040154)".into())).unwrap();
         assert!(
             why.contains("0x80040154") && why.contains("check failed") && !why.contains("1903"),
             "{why}"
         );
         // A session id that cannot be read does not count as session 0.
-        assert!(capture_unavailable(None, Ok(false)).unwrap().contains("not available"));
+        assert!(
+            capture_unavailable(None, true, Ok(false))
+                .unwrap()
+                .contains("not available")
+        );
     }
 
     #[test]
@@ -767,5 +777,42 @@ mod tests {
         assert_eq!(stride, 12);
         assert_eq!(&buf[..9], &[1, 2, 3, 1, 2, 3, 1, 2, 3]);
         assert_eq!(buf.len(), 24);
+    }
+
+    #[test]
+    fn capture_in_session_zero_names_the_session_not_the_windows_version() {
+        for consent in [true, false] {
+            for supported in [
+                Ok(true),
+                Ok(false),
+                Err("the specified service is not installed".to_string()),
+            ] {
+                let why = capture_unavailable(Some(0), consent, supported).unwrap();
+                assert!(why.contains("session 0"), "{why}");
+                assert!(!why.contains("1903"), "{why}");
+            }
+        }
+    }
+
+    #[test]
+    fn denied_capture_consent_fails_closed_even_when_capture_is_supported() {
+        for session in [Some(1), None] {
+            for supported in [Ok(true), Ok(false), Err("0x80070005".to_string())] {
+                let why = capture_unavailable(session, false, supported).unwrap();
+                assert!(
+                    why.contains("Privacy & security") && why.contains("graphicsCaptureProgrammatic"),
+                    "{why}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn capture_reports_the_real_error_and_the_version_only_when_unsupported() {
+        assert_eq!(capture_unavailable(Some(7), true, Ok(true)), None);
+        assert_eq!(capture_unavailable(None, true, Ok(true)), None);
+        assert!(capture_unavailable(Some(7), true, Ok(false)).unwrap().contains("1903"));
+        let why = capture_unavailable(Some(7), true, Err("0x80070424".into())).unwrap();
+        assert!(why.contains("0x80070424") && !why.contains("1903"), "{why}");
     }
 }

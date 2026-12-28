@@ -691,3 +691,87 @@ def test_the_report_counts_a_dismissed_task_as_dismissed_not_done():
     ended = queue.ListResult(ran=[("a", queue.OK), ("b", queue.SKIPPED), ("c", queue.OK)])
     assert ended.ok
     assert queue.report(ended, 3) == "task list: 2 of 3 done; dismissed: b"
+
+
+# ------------------------------------------- Markdown checklists (public #3324)
+CHECKLIST = "Tasks:\n- [x] Completed one\n- [ ] Read new\n- [X] Completed two\n- [ ] Compare new"
+
+
+def test_a_checklist_runs_only_its_open_items():
+    listed = queue.split(CHECKLIST)
+    assert listed is not None and listed.items == ["Read new", "Compare new"]
+    assert listed.checked == ["Completed one", "Completed two"]
+
+
+def test_a_checked_item_still_counts_as_a_list_line():
+    one_open = queue.split("- [x] sent the report\n- [ ] archive it")
+    assert one_open is not None and one_open.items == ["archive it"]
+    all_done = queue.split("1. [x] a\n2. [X] b")
+    assert all_done is not None and all_done.items == [] and all_done.checked == ["a", "b"]
+    # The limit is on tasks to run: checked lines do not count toward it.
+    long = "\n".join([f"- [x] old {i}" for i in range(queue.MAX_ITEMS)] + ["- [ ] new a", "- [ ] new b"])
+    listed = queue.split(long)
+    assert listed is not None and listed.items == ["new a", "new b"]
+
+
+def test_a_checklist_under_a_content_heading_stays_one_task():
+    # The list is the note's content, boxes included: one task, unchanged.
+    assert queue.split("Make a note with:\n- [x] milk\n- [ ] eggs") is None
+
+
+def test_the_session_never_starts_a_checked_item():
+    log = []
+
+    async def body(s):
+        scripted(s, ["done", "done"], log)
+        first = await s.start(user=True, text=CHECKLIST)
+        assert first["title"] == "Read new" and len(first["list"]) == 2
+        await s.list_job
+        assert log == ["Read new", "Compare new"]
+        assert [t["title"] for t in await s.call("tasks")] == ["Read new", "Compare new"]
+
+    with_session(body)
+
+
+def test_the_session_refuses_a_checklist_with_every_item_checked():
+    log = []
+
+    async def body(s):
+        scripted(s, ["done"], log)
+        with pytest.raises(ValueError, match="already checked off"):
+            await s.start(user=True, text="- [x] a\n- [x] b")
+        with pytest.raises(ValueError, match="already checked off"):
+            await s.start(text="- [x] a\n- [x] b", user=False)  # as MCP's run_task calls it
+        assert log == [] and await s.call("tasks") == []
+
+    with_session(body)
+
+
+def test_a_follow_up_checklist_with_every_item_checked_queues_nothing():
+    log = []
+
+    async def body(s):
+        hold = asyncio.Event()
+        scripted(s, ["hold"], log, hold)
+        await s.start("make a note milk", user=True)
+        await asyncio.sleep(0.05)
+        with pytest.raises(ValueError, match="already checked off"):
+            await s.start("- [x] a\n- [x] b", user=True)
+        hold.set()
+        await s.job
+        assert log == ["make a note milk"] and len(await s.call("tasks")) == 1
+
+    with_session(body)
+
+
+def test_cli_runs_only_the_open_items_of_a_checklist(monkeypatch, tmp_path, capsys):
+    rc, titles, planner, out = cli_run(monkeypatch, tmp_path, [CHECKLIST], ['done "one"\n', 'done "two"\n'], capsys)
+    assert rc == 0 and titles == [("Read new", "done"), ("Compare new", "done")]
+    assert len(planner.calls) == 2
+    assert "already checked, not run: Completed one; Completed two" in out
+
+
+def test_cli_does_nothing_for_a_checklist_with_every_item_checked(monkeypatch, tmp_path, capsys):
+    rc, titles, planner, out = cli_run(monkeypatch, tmp_path, ["- [x] a\n- [X] b"], ['done "x"\n'], capsys)
+    assert rc == 2 and titles == [] and planner.calls == []
+    assert queue.ALL_CHECKED in out

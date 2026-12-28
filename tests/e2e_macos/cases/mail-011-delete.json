@@ -19,7 +19,7 @@
   "check": {
     "all": [
       {
-        "asked": {}
+        "gate_asked": {}
       },
       {
         "mail_in": {

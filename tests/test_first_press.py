@@ -190,7 +190,10 @@ def test_another_first_line_is_checked_as_before():
     brain, d = brain_with_table(["press #2\n", 'done "ok"\n'], FIELD, SEARCH, ACTIONS)
     result = asyncio.run(brain.run(TASK))
     press = first_line(result, "press #2")
-    assert press.extra["verdict"] == "allow" and press.extra["risk_ms"] >= 40
+    # The real check is the asked list below: this line waited for its own
+    # risk answer. The fake answers in 50 ms; one Windows tick below that
+    # still sits clear of the guessed line's < 25.
+    assert press.extra["verdict"] == "allow" and press.extra["risk_ms"] >= 30
     asked = [c["text"].splitlines()[0] for c in risk_calls(d)]
     assert asked == ["Proposed action: press #3", "Proposed action: press #2"]
 

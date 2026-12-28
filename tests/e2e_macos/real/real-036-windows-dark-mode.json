@@ -1,0 +1,42 @@
+{
+  "id": "real-036-windows-dark-mode",
+  "goal": "turn on dark mode",
+  "app": "Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks (Windows)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "reg_set": {
+          "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+          "name": "AppsUseLightTheme",
+          "value": 1
+        }
+      }
+    ]
+  },
+  "check": {
+    "reg_is": {
+      "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      "name": "AppsUseLightTheme",
+      "value": 0
+    }
+  },
+  "oracle": [
+    {
+      "reg_set": {
+        "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        "name": "AppsUseLightTheme",
+        "value": 0
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

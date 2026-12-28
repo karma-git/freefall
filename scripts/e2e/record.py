@@ -1,5 +1,6 @@
 """Read a Freefall run log (the JSONL the brain writes to --runs-dir) into what
-the suite records per case: the agent's record (asked, answer), steps with a
+the suite records per case: the agent's record (asked, gate_asked: the
+safety gate's own confirm_asked events only, answer), steps with a
 latency split, request to first action and total task time.
 
 A step is one turn of the loop: capture a frame, encode it, the model round
@@ -9,14 +10,20 @@ trip, the actions it wrote, and the verify wait until the screen reacted.
   encode_ms    JPEG encoding it (encode_ms)
   model_ms     request sent -> the turn's last command line complete
   action_ms    sum of the turn's dispatch clocks (gate + posting input)
-  verify_ms    last input posted -> first changed frame after it
-  step_ms      frame captured -> screen reacted (or last input posted)
+  verify_ms    last input posted -> first changed frame after it (the brain's
+               app response, or with none, as in the sim and dry-run, the
+               first frame the capture logged after it: `sim_frame`)
+  step_ms      the step's start -> screen reacted (or last input posted). The
+               start is the turn's frame, or when that frame is older than
+               the previous step's end (reused: no new frame was taken),
+               the previous step's end (`frame_reused`)
 
 Stdlib only.
 """
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
 from pathlib import Path
@@ -61,6 +68,12 @@ def _ms(a, b):
     return round((b - a) * 1000.0, 1)
 
 
+def _clamp(ms):
+    # A request sent before the previous step ended (the next turn starts
+    # while the last line is still reacting): no time spent observing.
+    return None if ms is None else max(0.0, ms)
+
+
 def _sum(values: list) -> float | None:
     xs = [v for v in values if v is not None]
     return round(sum(xs), 1) if xs else None
@@ -75,6 +88,8 @@ def parse(events: list[dict]) -> dict:
     timings_by_turn: dict[int, list[dict]] = {}
     order: list[int] = []
     asked = False
+    gate_asks: list[dict] = []  # confirm_asked only: what the safety gate asked
+    frames: list[float] = []  # when the sim took each frame (sim_frame events)
     final_line = ""
     last_summary = ""
     last_list = ""
@@ -103,8 +118,11 @@ def parse(events: list[dict]) -> dict:
         elif kind == "timing":
             key = current.get(ev.get("turn"), ev.get("turn"))
             timings_by_turn.setdefault(key, []).append(ev)
+        elif kind == "sim_frame" and isinstance(ev.get("frame_t"), (int, float)):
+            frames.append(ev["frame_t"])  # the sim's capture: a new frame was taken
         elif kind == "confirm_asked":
             asked = True
+            gate_asks.append({"line": ev.get("line", ""), "ok": bool(ev.get("ok"))})
         elif kind == "list_done":
             last_list = str(ev.get("summary") or "")  # the task list's closing line
         elif kind == "run_done":
@@ -113,37 +131,61 @@ def parse(events: list[dict]) -> dict:
                 asked = True
             last_summary = str(ev.get("summary") or "")
             done_t = ev["t"]
+    frames.sort()
     steps = []
     first_action_t = None
+    prev_end: float | None = None  # the end of the previous step of the same run
     for key in order:
         turn = turns[key]
+        if turn.get("turn") == 1:
+            prev_end = None  # a new run (a task or a followup) starts over
         ts = timings_by_turn.get(key, [])
         line_done = [t.get("line_done_t") for t in ts if t.get("line_done_t") is not None]
         dispatched = [t.get("dispatched_t") for t in ts if t.get("dispatched_t") is not None]
+        inputs = [
+            t["dispatched_t"] for t in ts if _verb(t.get("command", "")) in ACTING and t.get("dispatched_t") is not None
+        ]
         reacted = [t.get("app_response_t") for t in ts if t.get("app_response_t") is not None]
-        for t in ts:
-            if _verb(t.get("command", "")) in ACTING and t.get("dispatched_t") is not None:
-                if first_action_t is None or t["dispatched_t"] < first_action_t:
-                    first_action_t = t["dispatched_t"]
+        if not reacted and inputs and frames:
+            # No reaction time from the brain (dry-run, the sim): the first
+            # changed frame after the last input, from the capture's own log.
+            i = bisect.bisect_right(frames, max(inputs))
+            if i < len(frames):
+                reacted = [frames[i]]
+        if inputs and (first_action_t is None or min(inputs) < first_action_t):
+            first_action_t = min(inputs)
         dispatch = [(t.get("clocks") or {}).get("dispatch") for t in ts if _verb(t.get("command", "")) in ACTING]
         waits = [(t.get("clocks") or {}).get("dispatch") for t in ts if _verb(t.get("command", "")) == "wait"]
         end = max(reacted) if reacted else (max(dispatched) if dispatched else None)
+        # Each step from its own start: the turn's frame, unless that frame is
+        # older than the previous step's end (no new frame was taken, so the
+        # turn reused it); then from where the previous step ended (counted
+        # from a reused frame, step_ms grew 104, 207, 309 ... ms).
+        frame_t = turn.get("frame_t")
+        start = frame_t
+        if frame_t is not None and prev_end is not None and frame_t < prev_end:
+            start = prev_end
         steps.append(
             {
                 "commands": [t.get("command", "") for t in ts],
                 "capture_ms": turn.get("grab_ms"),
                 "encode_ms": turn.get("encode_ms"),
-                "observation_ms": _ms(turn.get("frame_t"), turn.get("request_t")),
+                "observation_ms": _clamp(_ms(start, turn.get("request_t"))),
                 "model_ms": _ms(turn.get("request_t"), max(line_done)) if line_done else None,
                 "action_ms": _sum(dispatch),
                 "wait_ms": _sum(waits),
-                "verify_ms": _ms(max(dispatched), max(reacted)) if dispatched and reacted else None,
-                "step_ms": _ms(turn.get("frame_t"), end),
+                "verify_ms": _ms(max(inputs), max(reacted)) if inputs and reacted else None,
+                "step_ms": _ms(start, end),
+                "frame_reused": start != frame_t,
             }
         )
+        if end is not None:
+            prev_end = end
     unique = list(dict.fromkeys(a.strip() for a in (final_line, last_summary, last_list) if a and a.strip()))
     return {
         "asked": asked,
+        "gate_asked": bool(gate_asks),
+        "gate_asks": gate_asks,
         "answer": " ".join(unique),
         "statuses": statuses,
         "steps": steps,

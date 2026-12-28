@@ -1,6 +1,6 @@
-//! The client against the real Python brain with the scripted fake model
-//! (`fake:demo`), over a loopback WebSocket. Fake OS backends: nothing on
-//! this machine is captured or touched.
+//! The client against the real Python brain with scripted fake models
+//! (`fake:demo`, or a fixture script), over a loopback WebSocket. Fake OS
+//! backends: nothing on this machine is captured or touched.
 //!
 //! Runs when FREEFALL_PYTHON points at a Python with the brain installed
 //! (`make test-clients` sets it); skipped otherwise.
@@ -48,11 +48,13 @@ fn repo() -> PathBuf {
 }
 
 fn brain() -> Option<FakeBrain> {
-    brain_with_token(None)
+    start_brain(None, None)
 }
 
-/// The fake brain, started with `token` as its owner token (as a launcher does).
-fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
+/// The fake brain, started with `token` as its owner token (as a launcher
+/// does) and, with `script`, the fixture model that replays that file
+/// (relative to the repo) in place of Demo.
+fn start_brain(token: Option<&str>, script: Option<&str>) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
         eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
         return None;
@@ -60,8 +62,16 @@ fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
     let root = repo();
     let data = root.join(".scratch/fake-brain");
     std::fs::create_dir_all(&data).unwrap();
-    let mut child = Command::new(python)
+    let mut command = Command::new(python);
+    command
         .arg(root.join("clients/scripts/fake_brain.py"))
+        .env_remove("FREEFALL_FAKE_SCRIPT_FILE");
+    if let Some(script) = script {
+        command
+            .args(["--provider", "fake:scripted"])
+            .env("FREEFALL_FAKE_SCRIPT_FILE", root.join(script));
+    }
+    let mut child = command
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
@@ -92,8 +102,12 @@ fn brain_with_token(token: Option<&str>) -> Option<FakeBrain> {
 }
 
 fn run_demo(c: &mut Client<WsTransport>) {
+    run_task(c, "show me a dry run");
+}
+
+fn run_task(c: &mut Client<WsTransport>, text: &str) {
     c.capture_once().unwrap();
-    c.send_text("show me a dry run").unwrap();
+    c.send_text(text).unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut last = Instant::now();
     while Instant::now() < deadline {
@@ -117,7 +131,7 @@ fn dry_run_demo_with_the_real_brain_posts_nothing() {
     let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
     let mut c = Client::new(ClientConfig::new("freefall-test/0.1"), t, backends);
     let created = c.start(Duration::from_secs(5)).unwrap();
-    assert_eq!(created.brain, "freefall/0.2");
+    assert_eq!(created.brain, concat!("freefall/", env!("CARGO_PKG_VERSION")));
     run_demo(&mut c);
     let lines: Vec<&str> = c.results.iter().map(|r| r.cmd_id.as_str()).collect();
     assert!(c.results.len() >= 4, "{lines:?}");
@@ -278,9 +292,48 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
     assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
 }
 
+fn private_background() -> ClientConfig {
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.mode = Mode::Background;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: APP,
+        name: "FixtureApp".into(),
+    };
+    cfg
+}
+
+/// Demo says it is a dry run and posts nothing, also when the client shares
+/// one app in Background (the Windows client's `--private`, public #3124).
 #[test]
-fn private_background_demo_with_the_real_brain_stays_on_the_target() {
+fn private_background_demo_with_the_real_brain_posts_nothing() {
     let Some(b) = brain() else { return };
+    let (backends, h) = fakes::backends(Some(APP));
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(private_background(), t, backends);
+    c.start(Duration::from_secs(5)).unwrap();
+    assert!(c.capture_once().unwrap());
+    c.send_text("hi").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(Instant::now() < deadline, "expected dry_run_only: {:?}", c.log);
+        match c.pump(Duration::from_millis(100)).unwrap() {
+            Some(BrainEvent::Error(e)) => {
+                assert_eq!(e.code, "dry_run_only");
+                break;
+            }
+            Some(BrainEvent::Commands(cmds)) => panic!("Demo sent commands: {cmds:?}"),
+            _ => {}
+        }
+    }
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn private_background_script_with_the_real_brain_stays_on_the_target() {
+    let Some(b) = start_brain(None, Some("clients/core/tests/private_background.txt")) else {
+        return;
+    };
     let (backends, h) = fakes::backends(Some(APP));
     h.tree.borrow_mut().push(AxNode {
         role: "button".into(),
@@ -290,7 +343,7 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
         rect: [600, 300, 80, 30],
         ..Default::default()
     });
-    // The text field the demo clicks before it types.
+    // The text field the fixture script clicks before it types.
     h.tree.borrow_mut().push(AxNode {
         role: "field".into(),
         title: Some("Message".into()),
@@ -299,21 +352,15 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
         rect: [540, 340, 200, 40],
         ..Default::default()
     });
-    let mut cfg = ClientConfig::new("freefall-test/0.1");
-    cfg.mode = Mode::Background;
-    cfg.scope = CaptureScope::Private {
-        display: 1,
-        binding: APP,
-        name: "FixtureApp".into(),
-    };
+    let cfg = private_background();
     // This client reports no keyboard focus and cannot approve (Deny). The
-    // demo clicks the text field under (640, 360) and types a phrase with
+    // script clicks the text field under (640, 360) and types a phrase with
     // spaces: the click names the focus (a "field"), so nothing asks.
     assert_eq!(cfg.confirm, ConfirmPolicy::Deny);
     let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
     let mut c = Client::new(cfg, t, backends);
     c.start(Duration::from_secs(5)).unwrap();
-    run_demo(&mut c);
+    run_task(&mut c, "fill the message field");
     assert!(!c.log.iter().any(|l| l.starts_with("confirm ")), "{:?}", c.log);
     assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
     let posted = h.posted.borrow();
@@ -329,7 +376,7 @@ fn the_brain_this_launch_started_proves_its_owner_token_before_any_frame() {
     use freefall_client_core::runner::{RunHooks, parse_args, run_with_output};
 
     let token = owner::random_hex().unwrap();
-    let Some(b) = brain_with_token(Some(&token)) else {
+    let Some(b) = start_brain(Some(&token), None) else {
         return;
     };
     let addr = freefall_client_core::transport::loopback_addr(&b.url).unwrap();

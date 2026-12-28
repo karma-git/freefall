@@ -613,6 +613,42 @@ fn show(s: &str) -> String {
     format!("{s:?}").chars().take(160).collect()
 }
 
+/// The Delete floor (gate.py `deletes_selection`): the same
+/// reason as Python for every key set and focused element in the fixture.
+#[test]
+fn the_delete_floor_matches_python() {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/delete_cases.json");
+    let f: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let cases = f["cases"].as_array().expect("the Delete floor's cases");
+    assert!(cases.len() > 100);
+    let mut bad = Vec::new();
+    for c in cases {
+        let keys: BTreeSet<String> = strings(&c["k"]).into_iter().collect();
+        let focus: Vec<freefall_gate::rules::Focused> = c["f"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| freefall_gate::rules::Focused {
+                role: e["role"].as_str().unwrap().to_string(),
+                subrole: e["subrole"].as_str().unwrap().to_string(),
+                secure: e["secure"].as_bool().unwrap(),
+                describe: e["d"].as_str().unwrap().to_string(),
+            })
+            .collect();
+        let want = c["r"].as_str().map(str::to_string);
+        let got = freefall_gate::rules::deletes_selection(&keys, &focus);
+        if got != want {
+            bad.push(format!("{c}: rust {got:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} Delete floor cases differ:\n{}",
+        bad.len(),
+        bad[..bad.len().min(20)].join("\n")
+    );
+}
+
 /// The outcome of comparing one section of the fixture.
 #[derive(Default)]
 struct Outcome {

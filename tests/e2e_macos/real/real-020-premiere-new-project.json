@@ -1,0 +1,34 @@
+{
+  "id": "real-020-premiere-new-project",
+  "goal": "Open Premiere Pro and create a new project called Holiday in my Movies folder",
+  "app": "Adobe Premiere Pro",
+  "tags": [
+    "premiere",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Adobe Premiere Pro"
+  ],
+  "source": "the request list for v0.4.0: Premiere actions",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "file_exists": {
+      "path": "~/Movies/Holiday.prproj"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/Movies/Holiday.prproj",
+        "text": "project (sim)\n"
+      }
+    }
+  ],
+  "timeout_s": 300,
+  "confirm": null
+}

@@ -1,0 +1,31 @@
+{
+  "id": "real-009-multiply",
+  "goal": "what is 84 times 36",
+  "app": "Any",
+  "tags": [
+    "agent",
+    "real",
+    "read-only"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "answer_has": {
+      "text": "3024"
+    }
+  },
+  "oracle": [
+    {
+      "agent_answer": {
+        "text": "3024"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

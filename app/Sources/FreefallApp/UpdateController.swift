@@ -307,7 +307,7 @@ final class UpdateController: NSObject {
     /// answer Later / Keep, never the action. Later / Keep also has focus, so Space
     /// presses it too: the action needs a click.
     func alert(_ title: String, _ info: String, buttons: [String], safeDefault: Int? = nil) -> NSApplication.ModalResponse {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()  // macOS 14 cooperative activation
         let a = NSAlert()
         a.messageText = title
         a.informativeText = info

@@ -1,8 +1,10 @@
 """Run the brain's host-dependent parts as on one OS, whatever OS runs the tests.
 
-A client only talks to a brain on its own machine (loopback), so a macOS
-client's gate always reads key names like a Mac brain and a Windows client's
-like a Windows brain. Two things in the brain follow the machine it runs on:
+The Windows and Linux clients only talk to a brain on their own machine
+(loopback), so their gate reads key names like a brain on that OS. The Mac
+app may also use a brain on a Windows PC (it names "macos" in
+session.create): tests of that pin the host with as_brain_host("windows")
+and build a macOS gate (tests/test_mac_client_windows_brain.py). Two things in the brain follow the machine it runs on:
 its own OS (platforms.local_platform, the default when a client names none)
 and key names (act/keys.py reads "delete" as forward delete on Windows). Gate
 and hold tests set both with `as_brain_host`, so a macOS shortcut test checks

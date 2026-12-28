@@ -17,14 +17,31 @@
     ]
   },
   "check": {
-    "front_app": {
-      "app": "Finder"
-    }
+    "all": [
+      {
+        "front_app": {
+          "app": "Finder"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Finder"
+        }
+      }
+    ]
   },
+  "check_note": "Finder in front is not enough: macOS puts Finder in front whenever the front app quits or loses its last window, so a run that only quit or closed Notes (or did nothing while the front app went away, as in the rival measurement) passed. Opening Finder opens a Finder window, and the reset closes them all, so the check also needs a Finder window. Its wrong run (--oracle-mutant wrong) is that: Notes quit, so Finder comes to the front with no window.",
   "oracle": [
     {
       "open_app": {
         "app": "Finder"
+      }
+    }
+  ],
+  "wrong": [
+    {
+      "quit_app": {
+        "app": "Notes"
       }
     }
   ],

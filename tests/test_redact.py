@@ -194,10 +194,15 @@ def test_redact_stays_fast_on_long_text_without_spaces(unit):
     # A provider can return a huge error body; the URL scrub must stay linear.
     import time
 
+    # Best of three, as in the other timing tests, so one stall of a busy
+    # runner does not fail it; a non-linear scrub is slow every time.
     text = unit * (200_000 // len(unit))
-    start = time.perf_counter()
-    out = redact(text)
-    assert time.perf_counter() - start < 0.2
+    took = []
+    for _ in range(3):
+        start = time.perf_counter()
+        out = redact(text)
+        took.append(time.perf_counter() - start)
+    assert min(took) < 0.2, took
     assert len(out) <= len(text)
 
 

@@ -4,6 +4,31 @@ import FreefallCore
 
 extension AXNode: ContextNode {}
 
+/// One AX element compared by identity (CFEqual): the container a focus
+/// read found, for `FocusGuard`.
+public struct AXContainer: Equatable, @unchecked Sendable {
+    public let element: AXUIElement
+    public init(_ element: AXUIElement) { self.element = element }
+    public static func == (a: AXContainer, b: AXContainer) -> Bool { CFEqual(a.element, b.element) }
+}
+
+/// An open menu as a focus read saw it: the menu, and each item's name and
+/// frame (Quartz global points). The open-menu stale check compares the item
+/// under a click's point now with the one there on the line's frame.
+public struct MenuSnapshot: Equatable, @unchecked Sendable {
+    public struct Item: Equatable, Sendable {
+        public var title: String
+        public var frame: CGRect
+        public init(title: String, frame: CGRect) { self.title = title; self.frame = frame }
+    }
+    public let menu: AXContainer
+    public let items: [Item]
+    public init(menu: AXContainer, items: [Item]) { self.menu = menu; self.items = items }
+
+    /// The name of the item whose frame holds `p`, if one does.
+    public func title(at p: CGPoint) -> String? { items.first(where: { $0.frame.contains(p) })?.title }
+}
+
 /// Answers `ax.query`: the actionable elements of the target app (or, only
 /// in a session without a target, the frontmost app) with their frames in
 /// screenshot pixels. The brain matches spoken targets ("the search field",
@@ -78,23 +103,25 @@ public enum AXSearch {
             // from its window, nor from a dialog window it sits in (a popover
             // or sheet inside a dialog).
             if !isRoot, transient.contains(where: { CFEqual($0.node.element, n.element) }) { continue }
-            let role = n.role, subrole = n.subrole
-            if isSecure(role: role, subrole: subrole) {
+            // Two batched reads per node (NodeRead), not one per attribute.
+            let read = NodeRead(n, listed: { roles.contains($0) }, walk: { !AXNode.textRoles.contains($0) })
+            let role = read.role, subrole = read.subrole
+            if read.isSecure {
                 // Listed by role and frame only (never a name or value), so
                 // the brain's gate can tell a click or typing lands in a
                 // password field; nothing under it is walked.
-                if let f = n.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
+                if let f = read.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
                     out.append((n, AXElementInfo(role: "AXSecureTextField", x: r.x, y: r.y, w: r.w, h: r.h)))
                 }
                 continue
             }
             let layer = ElementContext.layer(role: role, subrole: subrole) ?? inherited
-            let title = n.title, label = n.label
-            if roles.contains(role), let f = n.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
-                let id = n.identifier
-                let placeholder = n.string("AXPlaceholderValue") ?? ""
-                let help = String((n.string(kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
-                let value = String((n.value ?? "").prefix(120))
+            let title = read.title, label = read.label
+            if roles.contains(role), let f = read.frame, f.width > 1, f.height > 1, let r = shotRect(f, m) {
+                let id = read.identifier
+                let placeholder = read.placeholder
+                let help = String(read.help.prefix(ElementContext.nameLimit))
+                let value = String((read.value ?? "").prefix(120))
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
                 if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
@@ -110,7 +137,7 @@ public enum AXSearch {
                 let own = title.isEmpty ? label : title
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own) ? dialogText(n, title: own) : dialog
-                stack.append(contentsOf: n.children.reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                stack.append(contentsOf: read.children.reversed().map { ($0, childAncestor, childDialog, layer, false) })
             }
         }
         return (a.localizedName, out)
@@ -178,7 +205,7 @@ public enum AXSearch {
         guard let a else { return nil }
         let root = AXNode.application(pid: a.processIdentifier)
         AXUIElementSetMessagingTimeout(root.element, 0.1)
-        guard let f = root.focused else { return nil }
+        guard let f = keyboardFocus(root) else { return nil }
         let role = isSecure(role: f.role, subrole: f.subrole) ? "AXSecureTextField" : reportedRole(role: f.role, subrole: f.subrole)
         var title = ElementContext.name(title: f.title, label: f.label, placeholder: f.string("AXPlaceholderValue") ?? "",
                                         help: f.string(kAXHelpAttribute) ?? "")
@@ -198,12 +225,192 @@ public enum AXSearch {
         return (role, title, context)
     }
 
+    /// The sheet, dialog, menu, popover or window around the focused element
+    /// of the app AX may read (`FocusGuard`): what Return or Space would land
+    /// in. Off the main thread, like `focus(of:)`.
+    public static func focusContainer(of a: NSRunningApplication?) -> AXContainer? {
+        guard let a else { return nil }
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.1)
+        guard let f = timed(keyboardFocus(root)) else { return nil }
+        return container(of: f).map { AXContainer($0.element) }
+    }
+
+    /// While keys go to the open menu of the app's focused pop-up button:
+    /// the button's own container (its window or sheet), for
+    /// `FocusGuard.allows(opener:)`. nil otherwise, and for an app-level
+    /// menu (a context menu), which no read of the window could have shown.
+    public static func focusOpener(of a: NSRunningApplication?) -> AXContainer? {
+        guard let a else { return nil }
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.1)
+        guard let button = keyboardTarget(root)?.opener.flatMap({ timed($0) }) else { return nil }
+        return container(of: button).map { AXContainer($0.element) }
+    }
+
+    /// What keys go to in the app: the highlighted item of an open menu when
+    /// one is open (a pop-up button's list, a context menu), else the app's
+    /// focused element. While a menu is open the keyboard moves its
+    /// highlight and Return picks it, but the app still names the pop-up
+    /// button as focused (real-119: after press down the report said
+    /// AXPopUpButton "Theme", so the gate could not tell an open list from a
+    /// closed button, where Return presses the window's default button).
+    static func keyboardFocus(_ root: AXNode) -> AXNode? {
+        keyboardTarget(root)?.focus
+    }
+
+    /// `keyboardFocus`, and the pop-up button whose open menu holds it
+    /// (nil for the app's focused element and for an app-level menu).
+    static func keyboardTarget(_ root: AXNode) -> (focus: AXNode, opener: AXNode?)? {
+        let focused = root.focused
+        let (menus, opener) = openMenus(root, focused: focused)
+        let pick = menuSelection(Array(menus.prefix(4)), items: { Array($0.children.prefix(200)) }, role: { $0.role },
+                                 selected: { ($0.attr(kAXSelectedAttribute) as? Bool) == true })
+        if let pick { return (pick, opener) }
+        return focused.map { ($0, nil) }
+    }
+
+    /// The app's open menus: those that hang off the app (a context menu),
+    /// else the open menu of its focused pop-up button, with that button.
+    static func openMenus(_ root: AXNode, focused: AXNode?) -> (menus: [AXNode], opener: AXNode?) {
+        let menus = root.children.filter { $0.role == "AXMenu" }
+        guard menus.isEmpty, let f = focused, Self.opensMenu.contains(f.role) else { return (menus, nil) }
+        var own = f.children.filter { $0.role == "AXMenu" }
+        if own.isEmpty, let m = menuOver(f) { own = [m] }
+        return (own, f)
+    }
+
+    /// The app's open menu and each item's title and frame (global points),
+    /// read with the focus: what a click at a point on a frame would have
+    /// pressed. nil when no menu is open. At most `maxItems` items.
+    public static func menuSnapshot(of a: NSRunningApplication?, maxItems: Int = 40) -> MenuSnapshot? {
+        guard let a else { return nil }
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.1)
+        guard let menu = openMenus(root, focused: root.focused).menus.first.flatMap({ timed($0) }) else { return nil }
+        let items: [MenuSnapshot.Item] = menu.children.prefix(maxItems).compactMap { c in
+            guard let n = timed(c), n.role == "AXMenuItem", let f = n.frame else { return nil }
+            return MenuSnapshot.Item(title: menuItemTitle(n), frame: f)
+        }
+        return MenuSnapshot(menu: AXContainer(menu.element), items: items)
+    }
+
+    /// A menu item's name as the stale check compares it: its title, else
+    /// its description.
+    static func menuItemTitle(_ n: AXNode) -> String { n.title.isEmpty ? n.label : n.title }
+
+    /// Elements whose own menu opens under them.
+    static let opensMenu: Set<String> = ["AXPopUpButton", "AXMenuButton", "AXComboBox"]
+
+    /// The open menu of a pop-up button that AX lists under neither the app
+    /// nor the button (Safari's `<select>` on a test Mac: the app's children
+    /// stay [AXWindow, AXMenuBar] while it is open). A pop-up menu opens
+    /// with its current item over the button, a pull-down list just below
+    /// it, so a system-wide hit test there finds the menu while it is open
+    /// and nothing of it when it is closed. Only the button's own app counts.
+    static func menuOver(_ button: AXNode) -> AXNode? {
+        guard let r = button.frame else { return nil }
+        // The button's app answers its own hit test: Freefall's overlay,
+        // while it takes mouse events (the pointer over a pill), would make
+        // a system-wide one fail anywhere on the screen.
+        let pid = button.pid
+        let app = AXNode.application(pid: pid)
+        AXUIElementSetMessagingTimeout(app.element, 0.1)
+        return menuAt(menuProbePoints(r), hit: { p in app.element(at: p).flatMap { $0.pid == pid ? timed($0) : nil } },
+                      parent: { timed($0.parent) }, role: { $0.role })
+    }
+
+    /// Where `menuOver` looks: the button's centre, then 8 points below it.
+    static func menuProbePoints(_ r: CGRect) -> [CGPoint] {
+        guard r.width > 0, r.height > 0 else { return [] }
+        return [CGPoint(x: r.midX, y: r.midY), CGPoint(x: r.midX, y: r.maxY + 8)]
+    }
+
+    /// The first AXMenu that is the hit at one of `points` or up to three
+    /// levels above it (an item's title or image is the hit).
+    static func menuAt<N>(_ points: [CGPoint], hit: (CGPoint) -> N?, parent: (N) -> N?, role: (N) -> String) -> N? {
+        for p in points {
+            var n = hit(p)
+            var depth = 0
+            while let x = n, depth < 4 {
+                if role(x) == "AXMenu" { return x }
+                n = parent(x)
+                depth += 1
+            }
+        }
+        return nil
+    }
+
+    /// The highlighted item of the first open menu that has one: an
+    /// AXMenuItem marked selected. Nil when no menu is open or none is
+    /// highlighted yet (the report then names the app's focused element).
+    static func menuSelection<N>(_ menus: [N], items: (N) -> [N], role: (N) -> String, selected: (N) -> Bool) -> N? {
+        for m in menus {
+            if let item = items(m).first(where: { role($0) == "AXMenuItem" && selected($0) }) { return item }
+        }
+        return nil
+    }
+
+    /// Each AX read here answers within 0.1 s: these run on the input queue,
+    /// and an app that hangs must not hold it (and Stop) for seconds.
+    static func timed(_ n: AXNode?) -> AXNode? {
+        if let n { AXUIElementSetMessagingTimeout(n.element, 0.1) }
+        return n
+    }
+
+    /// The nearest sheet, dialog, menu, popover or window that is or holds
+    /// `n` (`FocusGuard.container`), without the window fallback.
+    static func walkContainer(of n: AXNode) -> AXNode? {
+        FocusGuard<AXContainer>.container(of: n, parent: { timed($0.parent) }, role: { $0.role }, subrole: { $0.subrole })
+    }
+
+    /// `walkContainer`, else the element's window (a web field can sit
+    /// deeper than the walk goes).
+    static func container(of n: AXNode) -> AXNode? {
+        walkContainer(of: n) ?? timed(n.node(kAXWindowAttribute))
+    }
+
+    /// Where key events typed for `field` would land (`FocusGuard.fieldFocus`).
+    static func fieldFocus(_ field: AXNode, app: AXNode) -> FocusGuard<AXContainer>.FieldFocus {
+        AXUIElementSetMessagingTimeout(app.element, 0.1)
+        return FocusGuard<AXContainer>.fieldFocus(
+            focused: timed(app.focused), field: field, container: { walkContainer(of: $0) },
+            window: { timed($0.node(kAXWindowAttribute)) }, role: { $0.role }, subrole: { $0.subrole },
+            same: { CFEqual($0.element, $1.element) })
+    }
+
     /// The app's on-screen window rectangles in frame pixels (the same
     /// rectangles the capture mask keeps), so the brain can check that a
     /// frame shows nothing outside them.
     public static func windowRects(of a: NSRunningApplication?, mapping: Mapping?) -> [[Int]] {
         guard let a, let m = mapping else { return [] }
         return CaptureSource.maskRects(windows: ScreenCapturer.windowBounds(pid: a.processIdentifier), mapping: m)
+    }
+
+    /// Every visible window that can put something in front of the app
+    /// with `pid` (CaptureSource.coverWindows), Quartz global points.
+    static func coverBounds(pid: pid_t) -> [(x: Double, y: Double, w: Double, h: Double)] {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        var bundles: [pid_t: String?] = [:]
+        let listed: [CaptureSource.ListedWindow] = info.compactMap { w in
+            guard let owner = w[kCGWindowOwnerPID as String] as? pid_t, let layer = w[kCGWindowLayer as String] as? Int,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+            if bundles[owner] == nil { bundles[owner] = .some(NSRunningApplication(processIdentifier: owner)?.bundleIdentifier) }
+            let alpha = (w[kCGWindowAlpha as String] as? Double) ?? 1
+            return CaptureSource.ListedWindow(pid: owner, layer: layer, alpha: alpha, bundleID: bundles[owner] ?? nil,
+                                              bounds: (Double(b["X"] ?? 0), Double(b["Y"] ?? 0), Double(b["Width"] ?? 0), Double(b["Height"] ?? 0)))
+        }
+        return CaptureSource.coverWindows(listed, pid: pid, own: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    /// Rectangles, in frame pixels, of every window that can put something
+    /// in front of the app: its windows on every layer, alerts and system
+    /// prompts (not the menu bar, the clock, the Dock or notifications).
+    public static func coverRects(of a: NSRunningApplication?, mapping: Mapping?) -> [[Int]] {
+        guard let a, let m = mapping else { return [] }
+        return CaptureSource.maskRects(windows: coverBounds(pid: a.processIdentifier), mapping: m)
     }
 }
 

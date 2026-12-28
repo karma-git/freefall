@@ -1,0 +1,106 @@
+{
+  "id": "real-073-textedit-write-save",
+  "goal": "open TextEdit, write hello world, save it as hello in Documents",
+  "app": "TextEdit",
+  "tags": [
+    "textedit",
+    "real",
+    "keyboard",
+    "compound",
+    "video-review",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: commas",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "file_contains": {
+          "path": "~/Documents/hello.rtf",
+          "text": "hello world"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/Documents/hello.txt",
+          "text": "hello world"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "TextEdit"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "TextEdit",
+        "text": "hello world"
+      }
+    },
+    {
+      "write_file": {
+        "path": "~/Documents/hello.rtf",
+        "text": "{\\rtf1 hello world}\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open TextEdit",
+      "check": {
+        "app_running": {
+          "app": "TextEdit"
+        }
+      },
+      "named_by": [
+        "textedit"
+      ]
+    },
+    {
+      "name": "write hello world",
+      "check": {
+        "ax_value": {
+          "app": "TextEdit",
+          "text": "hello world",
+          "match": "contains"
+        }
+      },
+      "named_by": [
+        "hello world",
+        "write"
+      ]
+    },
+    {
+      "name": "save it as hello",
+      "check": {
+        "any": [
+          {
+            "file_contains": {
+              "path": "~/Documents/hello.rtf",
+              "text": "hello world"
+            }
+          },
+          {
+            "file_contains": {
+              "path": "~/Documents/hello.txt",
+              "text": "hello world"
+            }
+          }
+        ]
+      },
+      "named_by": [
+        "save"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "id": "real-240-safari-reopen-tab",
+  "goal": "bring back the tab I just closed",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      },
+      {
+        "browser_new_tab": {
+          "app": "Safari",
+          "url": "http://127.0.0.1:8080/store.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      },
+      {
+        "browser_close_tab": {
+          "app": "Safari"
+        }
+      }
+    ]
+  },
+  "check": {
+    "tab_url": {
+      "app": "Safari",
+      "contains": "store.html"
+    }
+  },
+  "oracle": [
+    {
+      "browser_new_tab": {
+        "app": "Safari",
+        "url": "http://127.0.0.1:8080/store.html"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

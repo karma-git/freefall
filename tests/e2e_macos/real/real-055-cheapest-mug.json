@@ -1,0 +1,52 @@
+{
+  "id": "real-055-cheapest-mug",
+  "goal": "Which mug is the cheapest on this page?",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "read-only"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: multi-step browser tasks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/store.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "answer_has": {
+      "text": "Red"
+    }
+  },
+  "oracle": [
+    {
+      "agent_answer": {
+        "text": "The red mug, at 9 EUR."
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

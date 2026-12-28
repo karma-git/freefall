@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from freefall.providers.fake import FakeProvider
+from freefall.server.dispatch import FRONT_STALE_S
 from freefall.server.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
 
 from test_server import ack, client, send, until
@@ -114,7 +115,20 @@ def test_insert_dangerous_text_is_blocked_by_the_gate():
 def test_insert_waits_for_the_user_when_the_gate_asks(monkeypatch):
     from freefall.safety.gate import SafetyGate, Verdict
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, screen=(), blind=""):
+    async def risky(
+        self,
+        cmd,
+        frame=None,
+        context="",
+        under="",
+        targets=(),
+        held=(),
+        app=None,
+        screen=(),
+        blind="",
+        focus=(),
+        request=None,
+    ):
         return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)
@@ -238,6 +252,11 @@ def test_private_mode_insert_types_only_into_the_shared_app():
             assert s.job is None or s.job.done()
             # The shared app is frontmost: it goes through the gate and down as usual.
             # A text field has focus (the spaces in the answer press nothing).
+            # The first report naming the new front app may carry the read of
+            # the app before, so focus counts on the next one, FRONT_STALE_S
+            # after the change (tests/test_stale_app_focus.py).
+            await send(ws, "client.state", **dict(FIELD_FOCUS, frontmost_app="Notes"))
+            await asyncio.sleep(FRONT_STALE_S + 0.05)
             await send(ws, "client.state", **dict(FIELD_FOCUS, frontmost_app="Notes"))
             await send(ws, "answer.insert", text="Meet at 3 pm.")
             c = (await until(ws, "computer.commands"))["cmds"][0]
@@ -251,6 +270,10 @@ def test_private_mode_insert_types_only_into_the_shared_app():
             s.mode = "background"
             await asyncio.sleep(1.25)
             focus = dict(FIELD_FOCUS["ax_focus"], after_cmd=c["cmd_id"])
+            # Notes leaves the front (null again): as above, focus counts on
+            # the report FRONT_STALE_S after that change.
+            await send(ws, "client.state", **dict(FIELD_FOCUS, ax_focus=focus))
+            await asyncio.sleep(FRONT_STALE_S + 0.05)
             await send(ws, "client.state", **dict(FIELD_FOCUS, ax_focus=focus))
             await send(ws, "answer.insert", text="Meet at 4 pm.")
             c = (await until(ws, "computer.commands"))["cmds"][0]

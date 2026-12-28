@@ -105,6 +105,43 @@ def test_broad_changes_and_size_changes_still_count():
     assert g.rect == [0, 0, W // 2, H // 2]  # a new size: the whole frame
 
 
+@pytest.mark.parametrize(
+    "before, after",
+    [((1280, 800), (640, 400)), ((100, 200), (200, 100))],  # a smaller frame; the same bytes, transposed
+)
+def test_a_uniform_resize_counts_and_the_next_small_edit_is_local(before, after):
+    g = ChangeGate(heartbeat_s=60.0)
+    g.check(Image.new("RGB", before, "white"), 0.0)
+    resized = Image.new("RGB", after, "white")
+    assert g.check(resized, 0.25)[:2] == (True, True)  # the thumbnails match, the size does not
+    assert g.rect == [0, 0, *after]
+    edited = resized.copy()
+    ImageDraw.Draw(edited).rectangle((20, 20, 32, 32), fill=(0, 0, 0))
+    assert g.check(edited, 0.5)[:2] == (True, True)
+    assert g.rect == [20, 20, 13, 13]  # the edit itself, measured at the new size
+
+
+def test_a_resized_window_counts_and_keeps_the_local_check():
+    g = ChangeGate(heartbeat_s=60.0)
+    g.check(window(), 0.0)
+    half = window().resize((W // 2, H // 2), Image.Resampling.BILINEAR)
+    keep, changed, score = g.check(half, 0.25)
+    assert score < 1.5 and keep and changed  # the thumbnail alone sees no change
+    assert g.rect == [0, 0, W // 2, H // 2]
+    ticked = window(checked=True).resize((W // 2, H // 2), Image.Resampling.BILINEAR)
+    assert g.check(ticked, 0.5)[1]
+    x, y, w, h = g.rect
+    assert (x, y) >= (124, 106) and x + w <= 133 and y + h <= 115  # the tick, at half size
+
+
+def test_after_a_resize_the_same_frame_is_unchanged():
+    g = ChangeGate(heartbeat_s=60.0)
+    g.check(Image.new("RGB", (100, 200), "white"), 0.0)
+    g.check(Image.new("RGB", (200, 100), "white"), 0.25)
+    assert g.check(Image.new("RGB", (200, 100), "white"), 0.5) == (False, False, 0.0)
+    assert g.rect == []
+
+
 def test_a_caret_blink_is_no_change_but_typing_next_to_it_is():
     for before, after in ((window(), window(caret_x=308)), (window(caret_x=308), window())):
         g = ChangeGate()

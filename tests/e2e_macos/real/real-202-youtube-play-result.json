@@ -1,0 +1,66 @@
+{
+  "id": "real-202-youtube-play-result",
+  "goal": "play the first video in these results",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.youtube.com/results?search_query=lofi+hip+hop+radio"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 5
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "web_page": {
+          "app": "Safari",
+          "url_has": [
+            "youtube.com/watch"
+          ]
+        }
+      },
+      {
+        "web_probe": {
+          "app": "Safari",
+          "probe": "youtube.playing",
+          "equals": "true"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      }
+    },
+    {
+      "probe_set": {
+        "app": "Safari",
+        "probe": "youtube.playing",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

@@ -8,7 +8,9 @@
 #
 # Uses only tools every Mac has (hdiutil, codesign, plutil, grep). Writes the
 # self-test output (result.json, brain.log, three onboarding PNGs) to
-# a new run directory under build/dmg/check/ (FREEFALL_CHECK_OUT to move it). Nothing is clicked or
+# a new run directory under build/dmg/check/ (FREEFALL_CHECK_OUT to move it); only the newest
+# FREEFALL_CHECK_KEEP (default 5) run folders are kept there, while a folder
+# named by FREEFALL_CHECK_OUT is never pruned. Nothing is clicked or
 # typed, no permission is asked, no key is read, the user's settings and
 # history are untouched (see app/Sources/FreefallApp/SelfTest.swift).
 set -eu
@@ -24,6 +26,8 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 [ -f "$DMG" ] || fail "no DMG at $DMG (run scripts/build_dmg.sh)"
 mkdir -p "$OUTPUT_ROOT" "$MNT"
 OUT="$(mktemp -d "$OUTPUT_ROOT/run.XXXXXX")"
+# Old runs pile up in our own build folder only, never in one the user named.
+[ -n "${FREEFALL_CHECK_OUT:-}" ] || "$ROOT/scripts/prune_check_runs.sh" "$OUTPUT_ROOT" "${FREEFALL_CHECK_KEEP:-5}"
 echo "== self-test output: $OUT"
 
 echo "== mount $DMG (read-only)"

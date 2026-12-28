@@ -216,11 +216,12 @@ def test_words_of_a_line_that_never_runs_are_taken_back(monkeypatch):
 
 def test_a_stop_while_the_line_streams_takes_its_words_back(monkeypatch):
     gate = asyncio.Event()
-    planner(monkeypatch, 'say "Deleting the', ' old files now."\n', 'done "ok"\n', gate=gate, at=1)
+    planner(monkeypatch, 'say "Two old files', ' are left."\n', 'done "ok"\n', gate=gate, at=1)
 
     async def run():
         async with client() as (ws, s):
-            await send(ws, "input.text.append", text="Clean up")
+            # A question: its answer streams (a task's narration is held, test_quiet_say).
+            await send(ws, "input.text.append", text="What is left to clean up?")
             got = []
             async with asyncio.timeout(5):
                 while not any(k == "say.partial" for k, _ in got):

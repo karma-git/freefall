@@ -1,0 +1,55 @@
+{
+  "id": "real-025-chrome-address-bar",
+  "goal": "go to 127.0.0.1:8080/news.html",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "public issue #2048: Return after typing in Chrome's address bar always asks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "browser_open": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 3
+        }
+      }
+    ]
+  },
+  "check": {
+    "browser_url": {
+      "app": "Google Chrome",
+      "contains": "news.html"
+    }
+  },
+  "oracle": [
+    {
+      "browser_open": {
+        "app": "Google Chrome",
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "news.html",
+      "role": "AXTextField"
+    }
+  ]
+}

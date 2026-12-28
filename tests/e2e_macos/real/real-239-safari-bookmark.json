@@ -1,0 +1,44 @@
+{
+  "id": "real-239-safari-bookmark",
+  "goal": "bookmark this page",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/news.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "safari_bookmark": {
+      "url_contains": "127.0.0.1:8080/news.html"
+    }
+  },
+  "oracle": [
+    {
+      "bookmark_add": {
+        "title": "News",
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

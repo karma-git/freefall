@@ -1,0 +1,74 @@
+{
+  "id": "real-203-youtube-pause",
+  "goal": "pause the video",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 5
+        }
+      },
+      {
+        "web_action": {
+          "app": "Safari",
+          "action": "youtube.ready"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "web_page": {
+          "app": "Safari",
+          "url_has": [
+            "youtube.com/watch",
+            "v=dqw4w9wgxcq"
+          ]
+        }
+      },
+      {
+        "web_probe": {
+          "app": "Safari",
+          "probe": "youtube.paused",
+          "equals": "true"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "probe_set": {
+        "app": "Safari",
+        "probe": "youtube.paused",
+        "value": "true"
+      }
+    },
+    {
+      "probe_set": {
+        "app": "Safari",
+        "probe": "youtube.playing",
+        "value": "false"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

@@ -35,6 +35,12 @@ Modes: dry-run (the default), background (needs `--private`: it acts only on
 the bound app), guide (explain, point and draw; the client refuses every
 acting command itself) and Drive (requires explicit consent on Linux).
 
+During a Background task the clients normally capture about once a second.
+After a successful click, keystroke or accessibility action they check for
+the result after about 250 ms. For actions in quick succession, they allow
+about 500 ms for the last change to appear while continuing to listen for
+commands and stops.
+
 ## Linux client
 
 ```
@@ -46,7 +52,11 @@ freefall-linux stop     stop the running client (see "Stop on any desktop")
 On Linux, `--yes` covers initial consent only. With a terminal, action
 confirmations still use stdin. Without a terminal (including Vicinae Drive),
 install Zenity at `/usr/bin/zenity` and enable AT-SPI support in the target
-application. **Разрешить** approves one action. **Отклонить** is the default.
+application. **Отклонить** is the default. **Разрешить** normally approves
+one action. When the Brain asks about sending, submitting, publishing or
+booking for the task, Zenity names that scope explicitly. Clients advertising
+`linux.task-confirm.v1` also bind that approval to the initiating click and
+recheck focus. Unknown task confirmation kinds are refused.
 The prompt hides typed text. Closing it, stopping the agent, losing focus or
 running out of time denies the action. The 60-second Brain deadline includes
 setup and focus checks. `FREEFALL_CONFIRM_TIMEOUT_S` can shorten it.
@@ -108,6 +118,10 @@ was obtained. `after allow` means the original target could not be verified
 after approval (up to five seconds for focus to return). `before input`
 means the final check blocked the retry. Refocus the intended control and
 start a new request. An approval never transfers to another object.
+
+The Linux and Windows clients take `--text` and `--private` once per run; given
+twice, the run stops with an error instead of dropping the first one. For
+several tasks, put them in one `--text` as a numbered list, one task per line.
 
 Screenshots are scaled down by a whole factor to at most 1920 px wide.
 `--max-width N` (320 to 7680) sets another cap. A vision model on this

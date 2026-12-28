@@ -34,15 +34,18 @@ const NAMED: &[(&str, u32)] = &[
     ("control", 0xffe3),
     ("ctrl", 0xffe3),
     ("rightcontrol", 0xffe4),
+    ("rightctrl", 0xffe4),
     ("option", 0xffe9),
     ("alt", 0xffe9),
     ("rightoption", 0xffea),
+    ("rightalt", 0xffea),
     // cmd is the Super key, as on Windows. With `platform: "linux"` the brain
     // plans ctrl shortcuts instead.
     ("cmd", 0xffeb),
     ("win", 0xffeb),
     ("super", 0xffeb),
     ("rightcmd", 0xffec),
+    ("rightwin", 0xffec),
     ("mute", 0x1008ff12),
     ("volumedown", 0x1008ff11),
     ("volumeup", 0x1008ff13),
@@ -147,5 +150,8 @@ mod tests {
         assert_eq!(x_button(Button::Right), 3);
         assert_eq!(evdev_button(Button::Left), 0x110);
         assert!(MODIFIERS.contains(&keysym("ctrl").unwrap()));
+        assert_eq!(keysym("rightctrl"), Ok(0xffe4));
+        assert_eq!(keysym("rightalt"), Ok(0xffea));
+        assert_eq!(keysym("rightwin"), Ok(0xffec));
     }
 }

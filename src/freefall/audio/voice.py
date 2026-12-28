@@ -2,9 +2,9 @@
 `addressed_to_agent` decision -> utterance callbacks.
 
 Acting before the utterance ends: while speech is ongoing we transcribe the
-audio so far every `partial_every_s`. As soon as a partial is judged
-addressed to the agent with p >= `act_threshold`, `on_intent(partial)` fires
-and the brain can start. The final transcript is delivered later through
+audio so far every `partial_every_s`. When a partial is judged both complete
+and addressed to the agent with each probability >= `act_threshold`,
+`on_intent(partial)` fires. The final transcript is delivered later through
 `on_final` so the brain can correct course.
 """
 
@@ -18,6 +18,7 @@ from typing import AsyncIterator, Awaitable, Callable
 
 from ..decide import base as dq
 from ..decide.base import Decider
+from ..decide.structured import number as decision_number
 from .early import EarlyTranscriber
 from .stt import STT
 from .utterance import clean_transcript
@@ -97,14 +98,19 @@ class VoicePipeline:
         questions = [dq.addressed_to_agent()]
         if partial:
             questions.append(INTENT_COMPLETE)
+        expected = {(q.name, q.kind) for q in questions}
         t0 = time.perf_counter()
         try:
             async with asyncio.timeout(5.0):
                 answers = await self.decider.decide(questions, text=text)
-            probs = [a.probability for a in answers if a.probability is not None]
-            return (min(probs) if probs else None), (time.perf_counter() - t0) * 1000
+            # An early intent skips the final address check. Require every judgment exactly once.
+            received = {(a.name, a.kind) for a in answers}
+            probability = None
+            if len(answers) == len(expected) and received == expected:
+                probability = min(decision_number(a.probability) for a in answers)
         except Exception:
-            return None, (time.perf_counter() - t0) * 1000
+            probability = None
+        return probability, (time.perf_counter() - t0) * 1000
 
     async def _emit(self, cb, text: str) -> None:
         if cb is None:

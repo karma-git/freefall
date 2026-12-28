@@ -31,6 +31,16 @@ mkdir -p "$spool"
 
 type_into_app() {
   in_vm || { echo "not the e2e VM: nothing typed" >&2; return 3; }
+  # keystroke types only what the keyboard layout has keys for ("Réglages"
+  # arrives as "Raglages"): text with a non-ASCII character goes in as
+  # Unicode key events (type_text.py); ASCII keeps keystroke.
+  if LC_ALL=C printf '%s' "$1" | LC_ALL=C grep -q '[^ -~]'; then
+    /usr/bin/osascript -e 'tell application "System Events" to key code 49 using {shift down, command down}' &&
+      sleep 0.5 &&
+      "$py" "$(dirname "$0")/type_text.py" "$1" &&
+      /usr/bin/osascript -e 'tell application "System Events" to key code 36'
+    return
+  fi
   /usr/bin/osascript \
     -e 'on run argv' \
     -e 'tell application "System Events"' \

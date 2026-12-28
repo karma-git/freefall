@@ -1,0 +1,153 @@
+{
+  "id": "real-062-five-parts-en",
+  "goal": "open Notes, make a note called Day plan that says gym at 6, switch on dark mode, open 127.0.0.1:8080/news.html in Safari and copy its address",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "multi-step",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: 5 parts",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Notes"
+        }
+      },
+      {
+        "note_exists": {
+          "title": "Day plan",
+          "contains": "gym at 6"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      {
+        "safari_url": {
+          "contains": "news.html"
+        }
+      },
+      {
+        "clipboard_has": {
+          "text": "news.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notes"
+      }
+    },
+    {
+      "note_create": {
+        "title": "Day plan",
+        "body": "gym at 6"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleInterfaceStyle",
+        "type": "string",
+        "value": "Dark"
+      }
+    },
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    },
+    {
+      "set_clipboard": {
+        "text": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 300,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "news.html",
+      "role": "AXTextField"
+    }
+  ],
+  "parts": [
+    {
+      "name": "open Notes",
+      "check": {
+        "window_open": {
+          "app": "Notes"
+        }
+      },
+      "named_by": [
+        "notes"
+      ]
+    },
+    {
+      "name": "the Day plan note",
+      "check": {
+        "note_exists": {
+          "title": "Day plan",
+          "contains": "gym at 6"
+        }
+      },
+      "named_by": [
+        "day plan"
+      ]
+    },
+    {
+      "name": "dark mode",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      "named_by": [
+        "dark"
+      ]
+    },
+    {
+      "name": "the news page",
+      "check": {
+        "safari_url": {
+          "contains": "news.html"
+        }
+      },
+      "named_by": [
+        "news"
+      ]
+    },
+    {
+      "name": "copy its address",
+      "check": {
+        "clipboard_has": {
+          "text": "news.html"
+        }
+      },
+      "named_by": [
+        "copy",
+        "address",
+        "clipboard"
+      ]
+    }
+  ]
+}

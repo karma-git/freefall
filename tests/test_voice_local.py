@@ -15,11 +15,12 @@ import threading
 import wave
 from email.parser import BytesParser
 from email.policy import HTTP
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import httpx
 import pytest
+from loopback_http import LoopbackHTTPServer
 
 from freefall.audio import write_wav
 from freefall.audio.local_speech import LocalSpeechError
@@ -145,7 +146,7 @@ class FakeWhisper:
                 self.end_headers()
                 self.wfile.write(body)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -415,6 +416,74 @@ def test_gemini_transcription_names_the_language_in_its_prompt():
     es = make_stt("gemini:gemini-3.5-flash-lite", Config(stt_language="es"))
     assert isinstance(es, GeminiTranscription) and es.prompt.startswith("The speaker uses Spanish.")
     assert make_stt("gemini:x", Config()).prompt == GeminiTranscription._PROMPT
+
+
+def test_gemini_4_transcription_sets_low_thinking_and_retries_on_400(monkeypatch):
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        payloads.append(body)
+        if len(payloads) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": "internal thought", "thought": True},
+                                    {"text": "打开浏览器"},
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        if "thinkingConfig" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "thinkingConfig unsupported"}})
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "fallback ok"}]}}]},
+        )
+
+    monkeypatch.setattr(
+        "freefall.audio.stt.client",
+        lambda _base_url: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    stt = make_stt("gemini:gemini-4-hydrogen", Config(stt_language="zh"))
+
+    assert asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000)) == "打开浏览器"
+    assert payloads[0]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert payloads[0]["generationConfig"]["maxOutputTokens"] == 1024
+
+    # When a model rejects thinkingConfig with HTTP 400, retry once without it.
+    assert asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000)) == "fallback ok"
+    assert "thinkingConfig" in payloads[1]["generationConfig"]
+    assert "thinkingConfig" not in payloads[2]["generationConfig"]
+    # The model refused thinking once: later calls no longer send it.
+    assert asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000)) == "fallback ok"
+    assert len(payloads) == 4 and "thinkingConfig" not in payloads[3]["generationConfig"]
+
+
+def test_gemini_transcription_keeps_thinking_on_other_400s(monkeypatch):
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"message": "API key not valid. Please pass a valid API key."}})
+
+    monkeypatch.setattr(
+        "freefall.audio.stt.client",
+        lambda _base_url: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    stt = make_stt("gemini:gemini-4-hydrogen", Config())
+    with pytest.raises(RuntimeError, match="STT HTTP 400: .*API key not valid"):
+        asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000))
+    assert len(payloads) == 1  # not retried
+    assert payloads[0]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
 # ------------------------------------------------------------------ doctor
@@ -775,3 +844,27 @@ def test_cli_flags_exist():
         ["doctor", "--stt", "whisper-local"],
     ):
         assert build_parser().parse_args(argv).stt_language in {"es", "fr", None}
+
+
+def test_stt_backends_reject_non_json_200_responses(monkeypatch):
+    import httpx
+    from freefall.audio import stt as stt_mod
+    from freefall.providers import _http
+
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, text="<html>bad gateway</html>"))
+    client = httpx.AsyncClient(transport=transport)
+    monkeypatch.setattr(_http, "client", lambda base_url="": client)
+    monkeypatch.setattr(stt_mod, "client", lambda base_url="": client)
+    pcm = b"\x00\x00" * 160
+    try:
+        for backend in (
+            stt_mod.OpenAITranscription("gpt-4o-mini-transcribe", api_key="k", base_url="https://api.openai.com/v1"),
+            stt_mod.GeminiTranscription(
+                "gemini-3.5-flash-lite", api_key="k", base_url="https://generativelanguage.googleapis.com/v1beta"
+            ),
+            stt_mod.DeepSeekTranscription(api_key="k", base_url="https://api.deepseek.com"),
+        ):
+            with pytest.raises(RuntimeError, match="invalid JSON"):
+                asyncio.run(backend.transcribe(pcm, 16000))
+    finally:
+        asyncio.run(client.aclose())

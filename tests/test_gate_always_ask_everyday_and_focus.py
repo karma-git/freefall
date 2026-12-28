@@ -481,3 +481,124 @@ def test_return_after_a_refused_password_field_asks(monkeypatch, key):
             assert out[0].endswith("(ok)") and "denied" in out[1], out
 
     run(go())
+
+
+# ------------------------------------- what is scrolled out of view (#1591)
+# The Windows client lists no row for an element scrolled or collapsed out of
+# view, but sends the names it read before that rule in `offscreen`, for the
+# gate only. A weak name asks when an element scrolled away names the same
+# category, as it did when that element was a row (dev main before #1591).
+OFFSCREEN_CASES = [
+    ("Expiry date", "12/27", "Card number", "payment"),
+    ("Initials", "SR", "Signature", "signature"),
+]
+
+
+@pytest.mark.parametrize("platform", ["windows"])
+@pytest.mark.parametrize("weak,typed,strong,category", OFFSCREEN_CASES)
+def test_a_weak_field_asks_when_its_strong_name_is_scrolled_out_of_view(
+    monkeypatch, platform, weak, typed, strong, category
+):
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0, "step_done": 1.0}')
+    field = el(platform, 1, "field", weak)
+    # Scrolled up the page: inside the frame, but out of view.
+    away = {k: v for k, v in el(platform, 2, "field", strong).items() if k != "n"}
+
+    async def go():
+        async with _client(platform) as (ws, s):
+            await send(ws, "ax.elements", table="t1", frame_seq=17, frame=[128, 96], elements=[field], offscreen=[away])
+            await asyncio.sleep(0.05)
+            work = asyncio.create_task(s.call("act", lines=[f'type #1 "{typed}"']))
+            q = await until(ws, "confirm.request")
+            assert f'type #1 "{typed}"' in q["summary"], q  # asks with confirmations off
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await work)[0]
+
+    run(go())
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+@pytest.mark.parametrize("weak,typed,strong,category", OFFSCREEN_CASES)
+def test_the_gate_reads_offscreen_names_and_a_weak_field_alone_still_runs(platform, weak, typed, strong, category):
+    p = platform
+    field = element(p, 1, "field", weak)
+    away = dict(row(element(p, 2, "field", strong)), offscreen=True)
+    asked = []
+    v = verdict(gate(p, asked=asked, answer=False), line(f'type #1 "{typed}"', field), screen=[row(field), away])
+    assert v.action == "deny" and len(asked) == 1 and f"always asks: {category}" in asked[0][1], (weak, asked)
+    asked = []
+    v = verdict(gate(p, asked=asked), line(f'type #1 "{typed}"', field), screen=[row(field)])
+    assert v.action == "allow" and asked == [], (weak, v)
+
+
+def test_offscreen_elements_are_for_the_gate_only():
+    rows = [dict(n=1, role="field", title="Expiry date", x=4, y=40, w=40, h=10)]
+    away = [
+        dict(role="field", title="Card number", x=4, y=10, w=40, h=10),
+        dict(role="password", title="secret", x=4, y=60, w=40, h=10),
+        dict(role="button", title="Off the frame", x=4, y=500, w=40, h=10),
+    ]
+    t = parse_table(dict(table="t1", frame_seq=17, frame=[128, 96], elements=rows, offscreen=away))
+    # Never a numbered row, so never in the prompt or an element line.
+    assert list(t.elements) == [1] and len(t.lines()) == 1 and "Card number" not in t.state_text()
+    # Marked, a password field by role and frame only, nothing off the frame.
+    assert t.offscreen == [
+        dict(role="field", title="Card number", x=4, y=10, w=40, h=10, offscreen=True),
+        dict(role="password", x=4, y=60, w=40, h=10, offscreen=True),
+    ]
+    with pytest.raises(ValueError):
+        parse_table(dict(table="t1", frame_seq=17, frame=[128, 96], elements=rows, offscreen="no"))
+    # An old client sends none.
+    assert parse_table(dict(table="t1", frame_seq=17, frame=[128, 96], elements=rows)).offscreen == []
+
+
+def test_text_inside_an_offscreen_button_is_judged_by_that_button():
+    from freefall.safety.gate import _container
+
+    text = dict(role="text", title="Open", x=10, y=10, w=20, h=10)
+    away = dict(role="button", title="Pay now", x=0, y=0, w=100, h=50, offscreen=True)
+    # The offscreen list is the rows main listed: main found this button too.
+    assert _container(text, [text, away]) is away
+    assert _container(text, [text, dict(away, offscreen=False)]) is not None
+
+
+@pytest.mark.parametrize("platform", ["windows"])
+def test_a_click_over_a_hidden_always_ask_element_asks(monkeypatch, platform):
+    """A pixel click lands on the visible "Save", but main's smallest element
+    there was a collapsed "Pay now" item: the click asks, as it did on main."""
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0, "step_done": 1.0}')
+    save = dict(n=1, role="button", title="Save", x=0, y=0, w=60, h=30)
+    pay = dict(role="menuitem", title="Pay now", x=10, y=10, w=30, h=10)
+
+    async def go():
+        async with _client(platform) as (ws, s):
+            await send(ws, "ax.elements", table="t1", frame_seq=17, frame=[128, 96], elements=[save], offscreen=[pay])
+            await asyncio.sleep(0.05)
+            work = asyncio.create_task(s.call("act", lines=["click 20 15"]))
+            q = await until(ws, "confirm.request")
+            assert "click 20 15" in q["summary"] and "payment" in q["summary"], q  # confirmations are off
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await work)[0]
+
+    run(go())
+
+
+@pytest.mark.parametrize("platform", ["windows"])
+def test_pressing_text_inside_a_hidden_pay_button_asks(monkeypatch, platform):
+    """`press #1` on visible text whose centre is inside a "Pay now" button
+    scrolled out of view asks, as it did when that button was a row."""
+    monkeypatch.setenv("FREEFALL_FAKE_ANSWERS", '{"risk": 0, "step_done": 1.0}')
+    text = dict(n=1, role="text", title="Open", x=10, y=10, w=20, h=10)
+    pay = dict(role="button", title="Pay now", x=0, y=0, w=100, h=50)
+
+    async def go():
+        async with _client(platform) as (ws, s):
+            await send(ws, "ax.elements", table="t1", frame_seq=17, frame=[128, 96], elements=[text], offscreen=[pay])
+            await asyncio.sleep(0.05)
+            work = asyncio.create_task(s.call("act", lines=["press #1"]))
+            q = await until(ws, "confirm.request")
+            assert "press #1" in q["summary"] and "payment" in q["summary"], q  # confirmations are off
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await work)[0]
+
+    run(go())

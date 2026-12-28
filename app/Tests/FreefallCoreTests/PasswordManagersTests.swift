@@ -29,6 +29,29 @@ import Testing
         #expect(!PasswordManagers.matches(bundleID: nil, appName: nil, title: nil))
     }
 
+    /// Whole-screen element tables: none for System Settings' Passwords pane
+    /// (by its extension's identifier in any language, or a Passwords window
+    /// title), none for the app in front while Secure Input is on, whatever
+    /// the hide setting; password managers only while hiding them is on.
+    @Test func tablesSkipThePasswordsPaneAndSecureInput() {
+        let settings = "com.apple.systempreferences"
+        typealias S = PasswordManagers.Showing
+        let byID = S(windowTitles: ["Contraseñas"], identifiers: ["com.apple.Passwords-Settings.extension"])
+        #expect(PasswordManagers.hidesTable(bundleID: settings, appName: "Ajustes del Sistema", hidePasswordManagers: false, showing: byID))
+        #expect(PasswordManagers.hidesTable(bundleID: settings, appName: "System Settings", hidePasswordManagers: false,
+                                            showing: S(windowTitles: ["Passwords"])))
+        #expect(!PasswordManagers.hidesTable(bundleID: settings, appName: "System Settings", hidePasswordManagers: true,
+                                             showing: S(windowTitles: ["Wi-Fi"], identifiers: ["com.apple.wifi-settings-extension"])))
+        #expect(!PasswordManagers.hidesTable(bundleID: "com.apple.Notes", appName: "Notes", hidePasswordManagers: true,
+                                             showing: S(identifiers: ["passwords-list"])), "only System Settings by pane")
+        #expect(PasswordManagers.hidesTable(bundleID: "com.apple.Safari", appName: "Safari", hidePasswordManagers: false,
+                                            showing: S(secureInput: true, front: true)))
+        #expect(!PasswordManagers.hidesTable(bundleID: "com.apple.Safari", appName: "Safari", hidePasswordManagers: false,
+                                             showing: S(secureInput: true, front: false)), "another app takes the secret")
+        #expect(PasswordManagers.hidesTable(bundleID: "com.bitwarden.desktop", appName: "Bitwarden", hidePasswordManagers: true))
+        #expect(!PasswordManagers.hidesTable(bundleID: "com.bitwarden.desktop", appName: "Bitwarden", hidePasswordManagers: false))
+    }
+
     @Test func rectsListOnlyOnScreenPasswordManagerWindows() {
         let vault = CGRect(x: 100, y: 80, width: 400, height: 300)
         let prompt = CGRect(x: 700, y: 200, width: 300, height: 180)

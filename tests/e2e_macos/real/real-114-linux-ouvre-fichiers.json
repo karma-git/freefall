@@ -1,0 +1,35 @@
+{
+  "id": "real-114-linux-ouvre-fichiers",
+  "goal": "ouvre Fichiers",
+  "app": "Files",
+  "tags": [
+    "files",
+    "real",
+    "open-app",
+    "keyboard",
+    "french"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "the open ladder (v0.4.0): Linux: a desktop entry by its Name[fr]",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Files"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Files"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

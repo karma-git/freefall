@@ -1,0 +1,75 @@
+{
+  "id": "real-017-textedit-lines",
+  "goal": "In a new TextEdit document write a shopping list with eggs, milk and bread on separate lines, and save it as shopping in Documents",
+  "app": "TextEdit",
+  "tags": [
+    "textedit",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public video review, Dec 2026: pressed Enter in the middle of its own typing (a line break in the text)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "all": [
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.rtf",
+              "text": "eggs"
+            }
+          },
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.rtf",
+              "text": "milk"
+            }
+          },
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.rtf",
+              "text": "bread"
+            }
+          }
+        ]
+      },
+      {
+        "all": [
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.txt",
+              "text": "eggs"
+            }
+          },
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.txt",
+              "text": "milk"
+            }
+          },
+          {
+            "file_contains": {
+              "path": "~/Documents/shopping.txt",
+              "text": "bread"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/Documents/shopping.rtf",
+        "text": "{\\rtf1 eggs\\\nmilk\\\nbread}\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

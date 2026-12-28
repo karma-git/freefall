@@ -1,0 +1,84 @@
+{
+  "id": "real-054-three-tabs",
+  "goal": "open the news, store and docs pages of 127.0.0.1:8080 in three tabs",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: multi-step browser tasks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "tab_url": {
+          "app": "Safari",
+          "contains": "news.html"
+        }
+      },
+      {
+        "tab_url": {
+          "app": "Safari",
+          "contains": "store.html"
+        }
+      },
+      {
+        "tab_url": {
+          "app": "Safari",
+          "contains": "docs.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    },
+    {
+      "browser_new_tab": {
+        "app": "Safari",
+        "url": "http://127.0.0.1:8080/store.html"
+      }
+    },
+    {
+      "browser_new_tab": {
+        "app": "Safari",
+        "url": "http://127.0.0.1:8080/docs.html"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "news.html",
+      "role": "AXTextField"
+    },
+    {
+      "reason": "presses Return",
+      "line": "store.html",
+      "role": "AXTextField"
+    },
+    {
+      "reason": "presses Return",
+      "line": "docs",
+      "role": "AXTextField"
+    }
+  ]
+}

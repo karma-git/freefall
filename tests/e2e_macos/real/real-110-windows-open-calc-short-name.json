@@ -1,0 +1,32 @@
+{
+  "id": "real-110-windows-open-calc-short-name",
+  "goal": "open calc",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): Windows: a short name through Start search",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Calculator"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

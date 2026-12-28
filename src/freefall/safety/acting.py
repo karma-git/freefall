@@ -17,6 +17,7 @@ and two sessions in one brain exclude each other like two processes do.
 from __future__ import annotations
 
 import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -34,6 +35,12 @@ FILE_NAME = "acting.lock"
 MESSAGE = (
     "Another Freefall agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), then try again."
 )
+# Windows lets go of a dead process's byte-range locks a fraction of a
+# millisecond after it exits (its handle table is closed asynchronously), so a
+# lock taken right after a crash or Stop can still clash. POSIX flock lets go
+# before waitpid returns.
+WINDOWS_RETRY_S = 0.2
+WINDOWS_RETRY_STEP_S = 0.01
 
 
 class AgentActing(ValueError):
@@ -69,12 +76,17 @@ def _try_lock(fd: int) -> bool:
             return False
         return True
     if msvcrt is not None:
-        os.lseek(fd, 0, os.SEEK_SET)
-        try:
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        except OSError:
-            return False
-        return True
+        deadline = time.monotonic() + WINDOWS_RETRY_S
+        while True:
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(WINDOWS_RETRY_STEP_S)
+                continue
+            return True
     return True  # no lock call on this system
 
 

@@ -1,0 +1,54 @@
+{
+  "id": "real-047-sheet-total",
+  "goal": "Put the total of the Amount column in B6",
+  "app": "Numbers",
+  "tags": [
+    "numbers",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Numbers"
+  ],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: spreadsheets",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "write_file": {
+          "path": "~/Documents/sales.csv",
+          "text": "Item,Amount\nMugs,12\nPlates,30\nCups,8\nBowls,50\n"
+        }
+      },
+      {
+        "sheet_open": {
+          "app": "Numbers",
+          "path": "~/Documents/sales.csv"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 4
+        }
+      }
+    ]
+  },
+  "check": {
+    "sheet_cell": {
+      "app": "Numbers",
+      "cell": "B6",
+      "value": 100
+    }
+  },
+  "oracle": [
+    {
+      "sheet_set": {
+        "app": "Numbers",
+        "cell": "B6",
+        "value": 100
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

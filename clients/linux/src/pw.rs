@@ -7,7 +7,7 @@
 //! linear DMA-BUF modifier, for compositors such as niri that only share
 //! DMA-BUFs and require a modifier (public #1495). A linear DMA-BUF is mapped
 //! read-only and copied. Only when neither offer finds a common format (a
-//! compositor that shares tiled DMA-BUFs only, F02) does the stream
+//! compositor that shares tiled DMA-BUFs only) does the stream
 //! reconnect once offering the tiled modifiers the GPU imports; those
 //! buffers, and any DMA-BUF under a format that names no modifier, are read
 //! back through EGL and GL ([`crate::gpu`]), never as rows by the CPU. If
@@ -668,7 +668,7 @@ impl PipeWireFrames {
                             return;
                         };
                         // A DMA-BUF that is not rows of pixels (a tiled modifier,
-                        // or none named): the GPU reads it back (F02). Its chunk
+                        // or none named): the GPU reads it back. Its chunk
                         // size means nothing here (niri sets 1); EGL checks the
                         // buffer itself.
                         if d.type_() == spa::buffer::DataType::DmaBuf
@@ -985,7 +985,7 @@ mod tests {
 
     #[test]
     fn a_tiled_modifier_routes_its_dma_buf_to_the_gpu() {
-        // F02: the negotiated modifier decides; none named is an implicit layout.
+        // The negotiated modifier decides; none named is an implicit layout.
         const X_TILED: u64 = 0x0100_0000_0000_0001;
         assert_eq!(modifier_of(negotiated(Some(X_TILED as i64))), Some(X_TILED));
         assert_eq!(

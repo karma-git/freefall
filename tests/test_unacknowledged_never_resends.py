@@ -67,6 +67,7 @@ def counting(s, reply):
 
 
 # ------------------------------------------------------------- no resend
+@pytest.mark.usefixtures("unnamed_points_run")
 @pytest.mark.parametrize("mode", ["drive", "background"])
 def test_an_unacknowledged_line_is_posted_once_and_the_batch_stops(mode):
     async def run():
@@ -121,6 +122,7 @@ def test_unknown_never_reads_as_ok_to_live_act_or_insert():
     assert not status.endswith(" (ok)")  # Insert reports it did not run as asked
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_the_planner_and_the_stop_reason_say_it_may_have_run():
     async def run():
         async with session() as s:

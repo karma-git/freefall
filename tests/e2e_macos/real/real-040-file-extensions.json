@@ -1,0 +1,44 @@
+{
+  "id": "real-040-file-extensions",
+  "goal": "show all file extensions in Finder",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "type": "bool",
+          "value": "false"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "NSGlobalDomain",
+      "key": "AppleShowAllExtensions",
+      "value": "1"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleShowAllExtensions",
+        "type": "bool",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

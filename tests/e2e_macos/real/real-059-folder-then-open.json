@@ -1,0 +1,71 @@
+{
+  "id": "real-059-folder-then-open",
+  "goal": "create a folder called Trips in Documents, then open it in Finder",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "file_exists": {
+          "path": "~/Documents/Trips"
+        }
+      },
+      {
+        "finder_window": {
+          "path": "~/Documents/Trips"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Trips"
+      }
+    },
+    {
+      "open_file": {
+        "path": "~/Documents/Trips"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "create the Trips folder",
+      "check": {
+        "file_exists": {
+          "path": "~/Documents/Trips"
+        }
+      },
+      "named_by": [
+        "trips",
+        "folder"
+      ]
+    },
+    {
+      "name": "open it in Finder",
+      "check": {
+        "finder_window": {
+          "path": "~/Documents/Trips"
+        }
+      },
+      "named_by": [
+        "finder"
+      ]
+    }
+  ]
+}

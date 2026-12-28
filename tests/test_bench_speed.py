@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from coarse_clock import as_windows_clock
+from coarse_clock import TICK_S, as_windows_clock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "bench_speed.py"
@@ -151,7 +151,7 @@ def test_trace_runs_offline_through_the_real_wire(bench, tmp_path, monkeypatch, 
     assert click["ok"] and click["pointer_ms"] is not None and click["pointer_ms"] <= click["action_ms"], click
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="no Codex is trusted on Windows yet")
+@pytest.mark.skipif(sys.platform == "win32", reason="the bench's codex-stub is a #! script")
 def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path, monkeypatch):
     """--planner codex-stub: the chatgpt: provider on tests/codex_stub.py, a
     fresh app-server per run that takes --codex-start-ms to answer."""
@@ -234,7 +234,7 @@ def test_the_loop_tasks_take_their_steps_through_the_real_wire(bench, tmp_path, 
         assert loop["status"] == "done" and loop["decider_calls"] >= 1
         assert 0 <= loop["idle_ms"] <= loop["task_ms"]
         for s in loop["steps"]:
-            assert s["commands"] >= 1 and s["model_ms"] >= a.ttft_ms * 0.9, (name, s)
+            assert s["commands"] >= 1 and s["model_ms"] >= a.ttft_ms * 0.9 - TICK_S * 1000, (name, s)
             assert s["frame_age_ms"] >= 0 and s["verify_ms"] > 0, (name, s)
         assert r["capture_ms"] and len(r["capture_ms"]) == len(r["encode_ms"])
     row = bench.loop_table(results).splitlines()[2]

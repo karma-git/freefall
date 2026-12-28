@@ -1,0 +1,60 @@
+{
+  "id": "real-115-safari-address-bar",
+  "goal": "go to 127.0.0.1:8080/news.html",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation",
+    "video-review",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): the address bar by cmd+l, then Return",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "safari_url": {
+      "contains": "news.html"
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

@@ -1,0 +1,44 @@
+{
+  "id": "real-042-24-hour-time",
+  "goal": "use 24-hour time",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleICUForce24HourTime",
+          "type": "bool",
+          "value": "false"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "NSGlobalDomain",
+      "key": "AppleICUForce24HourTime",
+      "value": "1"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleICUForce24HourTime",
+        "type": "bool",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

@@ -26,7 +26,7 @@ def budget(model: str, max_tokens: int = 600) -> int:
 
 def test_models_that_think_get_headroom():
     # Gemini 4 and 3.8 Flash think at "low" at least.
-    for model in ("gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"):
+    for model in ("gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.8-flash"):
         assert default_thinking(model) == {"thinkingLevel": "low"}
         assert budget(model) == 600 + THINKING_HEADROOM
     # No thinking config: the model's own default, which may think.

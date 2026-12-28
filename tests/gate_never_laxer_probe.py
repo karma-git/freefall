@@ -11,8 +11,8 @@ Each tree is read in its own child process (python -I, the tree's src first
 on sys.path), which records, for every text, normalize_for_deny and
 SafetyGate.text_rules on macOS, Windows and Linux. Laxer: on some platform
 the second tree asks where the first denies, or answers nothing where the
-first asks or denies. A changed normalize_for_deny output is a failure too:
-the change claims the same output, and the Rust gate's parity depends on it.
+first asks or denies. A normalize_for_deny output that no longer ends with
+the first tree's whole output is a failure too (readings may be added in front).
 Exit 0 when neither happens, 1 otherwise. Offline: no model, no key.
 """
 
@@ -273,10 +273,20 @@ def run_tree(src: Path, texts_file: Path, out_file: Path) -> dict:
     return json.loads(out_file.read_text(encoding="utf-8"))
 
 
+READINGS_SEP = "\n;\n"  # freefall.safety.gate.READINGS_SEP (this script imports no tree)
+
+
+def reads_as_main(main_norm: str, pr_norm: str) -> bool:
+    """The second tree's normalize_for_deny still holds the first's whole
+    output at its end: readings added in front (public #3205's substitution
+    readings) can only add a match."""
+    return pr_norm == main_norm or pr_norm.endswith(READINGS_SEP + main_norm)
+
+
 def compare(texts: list[str], main_rows: list, pr_rows: list) -> dict:
     laxer, stricter, changed = [], [], []
     for t, (m_norm, m_v), (p_norm, p_v) in zip(texts, main_rows, pr_rows, strict=True):
-        if m_norm != p_norm:
+        if not reads_as_main(m_norm, p_norm):
             changed.append(t)
         for p in PLATFORMS:
             if RANK[p_v[p]] < RANK[m_v[p]]:

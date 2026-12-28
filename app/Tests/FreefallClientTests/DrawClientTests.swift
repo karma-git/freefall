@@ -10,9 +10,11 @@ import Testing
 @MainActor @Suite struct DrawClientTests {
     let m = Mapping(shotW: 1000, shotH: 500, display: DisplayGeometry(id: 1, x: 100, y: 50, widthPt: 500, heightPt: 250, scale: 2))
 
-    func waitUntil(_ cond: () -> Bool, timeout: Double = 3) async {
+    @discardableResult
+    func waitUntil(_ cond: () -> Bool, timeout: Double = 3) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
+        return cond()
     }
 
     /// A Guide session with an overlay (never shown) and a fake screen.
@@ -32,11 +34,18 @@ import Testing
 
     final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
-    func run(_ s: ClientSession, _ done: Box<[(String, ExecOutcome)]>, _ lines: [String], mode: String = "guide") async {
+    /// Sends `lines` and waits until every one is acknowledged. It returns as
+    /// soon as they are, so the timeout is only a guard against a hang; a
+    /// slow runner that runs out of it fails here as a timeout, never later
+    /// as a wrong count.
+    func run(_ s: ClientSession, _ done: Box<[(String, ExecOutcome)]>, _ lines: [String], mode: String = "guide",
+             timeout: Double = 60) async {
         let before = done.value.count
         s.queue += lines.enumerated().map { WireCommand(cmdID: "c\(before + $0.offset)", line: $0.element, mode: mode) }
         s.pump()
-        await waitUntil { done.value.count == before + lines.count }
+        if !(await waitUntil({ done.value.count == before + lines.count }, timeout: timeout)) {
+            Issue.record("timeout: \(done.value.count - before) of \(lines.count) lines acknowledged in \(timeout) s: \(lines.first ?? "")")
+        }
     }
 
     @Test func drawLinesAreShownAndAcknowledged() async throws {
@@ -77,14 +86,41 @@ import Testing
         #expect(s.overlay?.drawing.store.items.count == 1)
     }
 
-    @Test func limitsOnScreen() async {
+    @Test func limitsOnScreen() async throws {
         let (s, done, _) = session()
-        await run(s, done, (0...DrawLimits.maxKept).map { "box 10 10 20 20 @k\($0) keep" })
+        // Every line is acknowledged before the next check: a public macOS
+        // runner takes more than 3 s for these 39 lines, and counting while
+        // they still come in mixed the batches up.
+        let kept = DrawLimits.maxKept + 1
+        await run(s, done, (0..<kept).map { "box 10 10 20 20 @k\($0) keep" })
+        try #require(done.value.count == kept, "\(done.value.count) of \(kept) acknowledged")
         let errors = done.value.compactMap(\.1.error)
         #expect(errors.count == 1 && errors[0].hasPrefix("draw_limit"))
         #expect(s.overlay?.drawing.store.board.kept == DrawLimits.maxKept)
+        // A drawing that is not kept fades after DrawLimits.life on the real
+        // clock, so on a slow runner the oldest circles may be gone before the
+        // count. What must hold at any speed: every circle is drawn (a full
+        // screen pushes out the oldest, never refuses), the kept ones stay,
+        // and the circles left are the newest ones, in order.
+        let t0 = BuddyModel.now
         await run(s, done, (0..<30).map { "circle 100 100 \($0 + 5)" })
-        #expect(s.overlay?.drawing.store.items.count == DrawLimits.maxOnScreen)
+        let elapsed = BuddyModel.now - t0
+        try #require(done.value.count == kept + 30, "\(done.value.count - kept) of 30 circles acknowledged after \(elapsed) s")
+        #expect(done.value.suffix(30).allSatisfy { $0.1.ok }, "\(done.value.suffix(30).compactMap(\.1.error))")
+        let store = try #require(s.overlay?.drawing.store)
+        #expect(store.board.kept == DrawLimits.maxKept)
+        #expect(store.items.count <= DrawLimits.maxOnScreen)
+        // Each circle is 1 pt wider than the one before (1 px radius = 0.5 pt).
+        let widths = store.items.filter { !$0.keep }.map { Double($0.place.rect.width) }
+        let newest = try #require(widths.last)
+        #expect(abs(newest - 34) < 0.01, "the newest circle must stay: \(widths)")
+        #expect(!widths.isEmpty && widths.count <= DrawLimits.maxOnScreen - DrawLimits.maxKept)
+        #expect(widths.enumerated().allSatisfy { abs($0.element - (newest - Double(widths.count - 1 - $0.offset))) < 0.01 },
+                "\(widths)")
+        // Faster than one life: nothing has faded, so the screen is exactly full.
+        if elapsed < DrawLimits.life {
+            #expect(store.items.count == DrawLimits.maxOnScreen, "elapsed \(elapsed) s")
+        }
     }
 
     @Test func pausedDrawingRefusesAndTellsTheBrain() async {

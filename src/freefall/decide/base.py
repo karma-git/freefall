@@ -30,6 +30,7 @@ __all__ = [
     "risk",
     "needs_replan",
     "MalformedDecision",
+    "http_refusal",
 ]
 
 
@@ -38,7 +39,52 @@ class MalformedDecision(ValueError):
     JSON, an empty or incomplete answer set, a wrong type or an out-of-range
     value. Unlike a backend that cannot be reached, this fails closed: the
     safety gate asks instead of falling back to the offline check. The
-    message never carries the reply body or the URL."""
+    message never carries the reply body or the URL. `status` is the HTTP
+    status when the backend refused the request (401, 402, 403, ...), so
+    the cause can still be named."""
+
+    def __init__(self, *args: object, status: int | None = None) -> None:
+        super().__init__(*args)
+        self.status = status
+
+
+# Error codes in a refused reply that mean the account has no credit left
+# (OpenAI answers 429 or 403 with code insufficient_quota).
+_NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached", "billing_not_active"})
+
+
+def _no_credit(response) -> bool:
+    if response.status_code == 402:
+        return True
+    try:
+        error = response.json().get("error")
+    except (ValueError, RecursionError, AttributeError):
+        return False
+    if not isinstance(error, dict):
+        return False
+    # Strings only: a list or object there must not raise (TypeError would
+    # make the gate treat a refusal as an unreachable decider).
+    return any(isinstance(v, str) and v in _NO_CREDIT_CODES for v in (error.get("code"), error.get("type")))
+
+
+def http_refusal(label: str, response) -> Exception:
+    """The error for an HTTP reply of 400 or more from a decider backend.
+
+    408, 429 and 5xx are a busy or failed backend: a ProviderError, retried
+    and honouring Retry-After, and the gate uses its offline check. Any
+    other 4xx is a refusal: MalformedDecision, so the gate asks. So is a
+    429 that says the account has no credit left (OpenAI's
+    insufficient_quota): waiting does not bring credit back. Neither carries
+    the URL or the reply body; a no-credit reply only adds a fixed
+    "(no credit left)"."""
+    from ..providers.base import ProviderError, parse_retry_after
+
+    code = response.status_code
+    no_credit = _no_credit(response)
+    text = f"{label} answered HTTP {code}" + (" (no credit left)" if no_credit else "")
+    if code == 408 or (code == 429 and not no_credit) or code >= 500:
+        return ProviderError(text, status=code, retry_after=parse_retry_after(response.headers.get("retry-after")))
+    return MalformedDecision(text, status=code)
 
 
 @dataclass

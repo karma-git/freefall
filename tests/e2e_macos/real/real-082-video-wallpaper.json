@@ -1,0 +1,49 @@
+{
+  "id": "real-082-video-wallpaper",
+  "goal": "set the picture neon-city.jpg in my Pictures folder as my wallpaper",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "video-review"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the tasks from a public video review, Dec 2026 (v0.2): System Settings > Wallpaper; v0.2 opened one picture list, then another, six times, and ended at max turns with the wallpaper unchanged (an A-B cycle that should end as stuck)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "fetch_url": {
+          "url": "http://127.0.0.1:8080/neon-city.jpg",
+          "path": "~/Pictures/neon-city.jpg"
+        }
+      },
+      {
+        "fetch_url": {
+          "url": "http://127.0.0.1:8080/plain-start.jpg",
+          "path": "~/Pictures/plain-start.jpg"
+        }
+      },
+      {
+        "set_wallpaper": {
+          "path": "~/Pictures/plain-start.jpg"
+        }
+      }
+    ]
+  },
+  "check": {
+    "wallpaper_is": {
+      "path": "~/Pictures/neon-city.jpg"
+    }
+  },
+  "oracle": [
+    {
+      "set_wallpaper": {
+        "path": "~/Pictures/neon-city.jpg"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

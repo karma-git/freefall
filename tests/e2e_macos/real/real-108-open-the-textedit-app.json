@@ -1,0 +1,38 @@
+{
+  "id": "real-108-open-the-textedit-app",
+  "goal": "open the TextEdit app",
+  "app": "TextEdit",
+  "tags": [
+    "textedit",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): the and app around the name",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "TextEdit"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "TextEdit"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "TextEdit"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

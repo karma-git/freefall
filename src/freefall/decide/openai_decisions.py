@@ -7,7 +7,7 @@ import httpx
 
 from ..providers._http import client
 from ..providers.openai_responses import image_part
-from .base import MalformedDecision
+from .base import MalformedDecision, http_refusal
 from .structured import answers, levels, validate
 
 
@@ -50,14 +50,15 @@ class OpenAIDecisions:
             headers={"Authorization": f"Bearer {key}"},
             timeout=httpx.Timeout(30.0, connect=10.0),
         )
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise http_refusal("OpenAI Decisions", response)
         # A 200 with a body that is not an answers object is the backend
         # answering with nothing usable, not the backend being unreachable:
         # MalformedDecision makes the safety gate ask instead of dropping to
         # the offline check on a reply it could not read.
         try:
             reply = response.json()
-        except ValueError:
+        except (ValueError, RecursionError):
             raise MalformedDecision("Decisions reply is not JSON") from None
         if not isinstance(reply, dict) or "answers" not in reply:
             raise MalformedDecision("Decisions reply is not an answers object")

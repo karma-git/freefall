@@ -62,5 +62,21 @@
       "after_s": 3,
       "text": "And add Call mum tomorrow at 5 pm too"
     }
+  ],
+  "task_checks": [
+    {
+      "event_exists": {
+        "title": "Lunch with Ana",
+        "day_offset": 1,
+        "start": "12:30"
+      }
+    },
+    {
+      "event_exists": {
+        "title": "Call mum",
+        "day_offset": 1,
+        "start": "17:00"
+      }
+    }
   ]
 }

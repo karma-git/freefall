@@ -1,0 +1,39 @@
+{
+  "id": "real-122-windows-explorer-address-bar",
+  "goal": "go to the Public folder in File Explorer",
+  "app": "File Explorer",
+  "tags": [
+    "explorer",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): Windows: File Explorer's address bar by ctrl+l, then Return",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "File Explorer",
+      "title": "Public"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "File Explorer"
+      }
+    },
+    {
+      "title_set": {
+        "app": "File Explorer",
+        "title": "Public"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

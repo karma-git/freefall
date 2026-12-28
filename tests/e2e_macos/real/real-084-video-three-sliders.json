@@ -1,0 +1,76 @@
+{
+  "id": "real-084-video-three-sliders",
+  "goal": "open the edit panel and set exposure to +1.0, vibrance to 30 and clarity to 20",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "multi-step",
+    "real",
+    "video-review"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the tasks from a public video review, Dec 2026 (v0.2): a free Lightroom-style editor; here the test site's lights page (lights.html: Edit opens a histogram and three sliders with number boxes above the Edit button, so every element number after them changes), which stands in for it and runs offline; v0.2 typed slider values into the element that had been Edit and became the histogram, 68 commands, exposure stayed 0",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/lights.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/lights",
+          "text": "exposure=1.0"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/lights",
+          "text": "vibrance=30"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/lights",
+          "text": "clarity=20"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/lights",
+        "text": "clarity=20\nexposure=1.0\nvibrance=30\n"
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null
+}

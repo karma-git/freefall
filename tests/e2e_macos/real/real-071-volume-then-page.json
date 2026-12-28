@@ -1,0 +1,84 @@
+{
+  "id": "real-071-volume-then-page",
+  "goal": "set the volume to 30%, then open 127.0.0.1:8080/about.html",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: then",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_volume": {
+          "value": 80
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "volume_between": {
+          "min": 20,
+          "max": 40
+        }
+      },
+      {
+        "safari_url": {
+          "contains": "about.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "set_volume": {
+        "value": 30
+      }
+    },
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/about.html"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "about.html",
+      "role": "AXTextField"
+    }
+  ],
+  "parts": [
+    {
+      "name": "the volume",
+      "check": {
+        "volume_between": {
+          "min": 20,
+          "max": 40
+        }
+      },
+      "named_by": [
+        "volume"
+      ]
+    },
+    {
+      "name": "the about page",
+      "check": {
+        "safari_url": {
+          "contains": "about.html"
+        }
+      },
+      "named_by": [
+        "about"
+      ]
+    }
+  ]
+}

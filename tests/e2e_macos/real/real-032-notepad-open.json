@@ -1,0 +1,32 @@
+{
+  "id": "real-032-notepad-open",
+  "goal": "open Notepad",
+  "app": "Notepad",
+  "tags": [
+    "notepad",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "public issue #3045: Windows Drive sends Start-menu keys but Notepad never opens, and the run says Finished",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Notepad"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notepad"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

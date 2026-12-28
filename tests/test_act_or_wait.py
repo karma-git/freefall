@@ -24,6 +24,11 @@ from freefall.types import Frame
 from test_brain import make
 
 W, H = 1280, 800
+# A wait line the executor runs in full ends on an asyncio sleep, which runs
+# its timer once the loop's clock is within one clock step of the deadline:
+# up to 15.6 ms early on Windows (public CI read 1.985 for a 2 s wait), 1 ns
+# elsewhere. Lower bounds on such waits allow that one step.
+STEP_S = time.get_clock_info("monotonic").resolution
 
 
 @pytest.fixture(scope="module")
@@ -357,7 +362,7 @@ def test_a_wait_line_on_a_still_screen_lasts_its_ms_as_before():
     for changes in (0, 1):
         brain, _, _, _ = make('wait 500\ndone "waited"\n', app_response_timeout_s=0.1)
         result, took = run_with_changes(brain, changes)
-        assert result.status == "done" and took >= 0.5
+        assert result.status == "done" and took >= 0.5 - STEP_S
         assert brain.last_wait.reason == "cap"
 
 
@@ -365,7 +370,7 @@ def test_a_wait_line_holds_while_the_judge_says_loading():
     brain, _, _, _ = make('wait 900\ndone "waited"\n', app_response_timeout_s=0.1)
     brain.wait_judge = Always(loading=0.9)
     result, took = run_with_changes(brain, 2)
-    assert result.status == "done" and took >= 0.9
+    assert result.status == "done" and took >= 0.9 - STEP_S
     assert brain.last_wait.reason == "cap" and "loading" in brain.last_wait.waits
 
 
@@ -443,7 +448,7 @@ def test_p1_a_wait_before_a_key_lasts_its_ms_even_when_the_screen_settles():
     brain, _, backend, _ = make('type "hello"\nwait 1500\npress return\ndone "sent"\n', app_response_timeout_s=0.1)
     result, took = run_with_changes(brain, 2)
     assert result.status == "done", result
-    assert took >= 1.5
+    assert took >= 1.5 - STEP_S
     assert [t.command for t in result.timings][:3] == ['type "hello"', "wait 1500", "press return"]
 
 
@@ -458,7 +463,7 @@ def test_a_wait_before_a_pixel_click_goes_to_the_executor_in_full():
 
     brain.executor.execute = spy
     result, took = run_with_changes(brain, 2)
-    assert result.status == "done" and took >= 2.0
+    assert result.status == "done" and took >= 2.0 - STEP_S
     assert "wait 2000" in sent and "wait 0" not in sent
 
 

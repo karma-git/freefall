@@ -16,16 +16,14 @@ from starlette.responses import Response
 from pydantic import BaseModel, Field
 
 from ..config import load_config
-from ..server import Session, socket_path
+from ..server import Session, bearer_token, read_control_token, socket_path
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
 
 
 class LocalHTTP(FastMCP):
     def streamable_http_app(self):
-        token = os.environ.get("FREEFALL_MCP_TOKEN", "")
-        if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
-            raise ValueError("Set FREEFALL_MCP_TOKEN to a random token (32+ printable ASCII characters, no spaces)")
+        token = bearer_token()  # the same check serve --allow-remote uses
         expected = ("Bearer " + token).encode()
         app = super().streamable_http_app()
 
@@ -80,37 +78,52 @@ class Bridge:
             return None
         return reader, writer, token
 
+    @staticmethod
+    async def _open_unix(path):
+        """(reader, writer, token) for the brain's unix control socket, or
+        None when no brain is running or its token file cannot be read."""
+        token = read_control_token(path)
+        if token is None:
+            return None
+        try:
+            reader, writer = await asyncio.open_unix_connection(path, limit=16 << 20)
+        except (FileNotFoundError, ConnectionRefusedError):
+            return None
+        return reader, writer, token
+
     async def call(self, op, **args):
         path = socket_path(int(os.getenv("FREEFALL_PORT", "8765")))
-        conn = None
         if sys.platform == "win32":
             conn = await self._open_windows(path)
         else:
-            try:
-                reader, writer = await asyncio.open_unix_connection(path, limit=16 << 20)
-                conn = reader, writer, None
-            except (FileNotFoundError, ConnectionRefusedError):
-                pass
+            conn = await self._open_unix(path)
         if conn is not None:
             reader, writer, token = conn
             request = dict(op=op, **args)
-            if token is not None:
-                request["token"] = token
+            request["token"] = token
             # A mutating request may wait for the user. Bound only read-only queries.
             deadline = asyncio.timeout(QUERY_TIMEOUT if op in {"observe", "tasks", "task_status"} else None)
             try:
                 async with deadline:
                     writer.write(json.dumps(request).encode() + b"\n")
                     await writer.drain()
-                    response = json.loads(await reader.readline())
+                    raw = await reader.readline()
             except TimeoutError as exc:
                 if deadline.expired():
                     raise TimeoutError("Brain control query timed out") from exc
                 raise
             finally:
                 writer.close()
-            if token is not None and response.get("error") == "unauthorized":
-                response = {}  # endpoint file from an older run: use the local session
+            if not raw:
+                raise ValueError("brain closed control connection without a response")
+            try:
+                response = json.loads(raw)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"invalid response from brain: {type(exc).__name__}") from None
+            if not isinstance(response, dict):
+                raise ValueError("invalid response from brain: expected a JSON object")
+            if response.get("error") == "unauthorized":
+                response = {}  # token file from an older run: use the local session
             if "error" in response:
                 raise ValueError(response["error"])
             if "value" in response:
@@ -196,11 +209,11 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         """Hand one short mouse step, e.g. 'Click the "Apply" button', to the pointer lane (Dexter).
         Its clicks, moves and scrolls run through safety in the current mode. Needs FREEFALL_POINTER
         and a client capturing one target app."""
+        if not isinstance(instruction, str) or not instruction.strip() or not instruction.isprintable():
+            # Otherwise the line reaches the command parser and comes back as
+            # "invalid command batch", which names neither the tool nor the argument.
+            raise ValueError("point instruction must be a single printable line, e.g. 'Click the \"Apply\" button'")
         instruction = instruction.strip()
-        if not instruction:
-            # Otherwise the empty line reaches the command parser and comes back
-            # as "invalid command batch", which names neither the tool nor the argument.
-            raise ValueError("point needs an instruction, e.g. 'Click the \"Apply\" button'")
         quoted = instruction.replace("\\", "\\\\").replace('"', '\\"')
         return await bridge.call("act", lines=[f'point "{quoted}"'])
 
@@ -225,15 +238,23 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 def run(http):
     if not http:
         return build().run()
-    host, port = http.rsplit(":", 1)
+    if ":" not in http:
+        raise ValueError("MCP HTTP listen address must be 127.0.0.1:PORT")
+    host, port_str = http.rsplit(":", 1)
     if host != "127.0.0.1":
         raise ValueError("MCP HTTP requires 127.0.0.1")
+    try:
+        port = int(port_str)
+    except ValueError:
+        raise ValueError(f"invalid MCP HTTP port: {port_str!r}") from None
+    if not 1 <= port <= 65535:
+        raise ValueError(f"invalid MCP HTTP port: {port}")
 
     async def serve_http():
         # A shared local brain must survive individual stateless HTTP requests.
         bridge = Bridge()
         try:
-            await build(bridge, host, int(port), http=True).run_streamable_http_async()
+            await build(bridge, host, port, http=True).run_streamable_http_async()
         finally:
             await bridge.close()
 

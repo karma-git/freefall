@@ -18,7 +18,48 @@ public enum PasswordManagers {
     public static let names = ["1password", "bitwarden", "keepassxc", "keepass", "dashlane", "lastpass", "protonpass",
                                "keychainaccess"]
     /// System Settings shows passwords in a pane titled Passwords.
-    static let settingsBundle = "com.apple.systempreferences"
+    public static let settingsBundle = "com.apple.systempreferences"
+
+    /// What a whole-screen table's source app shows now, for `hidesTable`:
+    /// its on-screen window titles, the accessibility identifiers of its
+    /// windows' top levels (a System Settings pane names its extension there,
+    /// in no language), whether Secure Input is on, and whether the app is in
+    /// front (Secure Input belongs to the app taking the secret).
+    public struct Showing: Equatable, Sendable {
+        public var windowTitles: [String]
+        public var identifiers: [String]
+        public var secureInput: Bool
+        public var front: Bool
+        public init(windowTitles: [String] = [], identifiers: [String] = [], secureInput: Bool = false, front: Bool = false) {
+            self.windowTitles = windowTitles
+            self.identifiers = identifiers
+            self.secureInput = secureInput
+            self.front = front
+        }
+    }
+
+    /// System Settings with its Passwords pane open, by pane identity (an
+    /// identifier that names the Passwords extension) or by a window titled
+    /// Passwords.
+    public static func passwordsPane(bundleID: String?, showing: Showing) -> Bool {
+        guard bundleID == settingsBundle else { return false }
+        return showing.identifiers.contains { squash($0).contains("passwords") }
+            || showing.windowTitles.contains { squash($0) == "passwords" }
+    }
+
+    /// No element table at all for this app: a password manager while hiding
+    /// them is on (as in the frames), the Passwords pane of System Settings,
+    /// or any app in front while Secure Input is on (a secret is being taken:
+    /// a password field, a secure pane). The last two always, whatever the
+    /// setting: a table carries text a frame mask cannot hide.
+    public static func hidesTable(bundleID: String?, appName: String?, hidePasswordManagers: Bool,
+                                  showing: Showing = Showing()) -> Bool {
+        if showing.secureInput && showing.front { return true }
+        if passwordsPane(bundleID: bundleID, showing: showing) { return true }
+        guard hidePasswordManagers else { return false }
+        return matches(bundleID: bundleID, appName: appName, title: nil)
+            || showing.windowTitles.contains { matches(bundleID: bundleID, appName: appName, title: $0) }
+    }
 
     static func squash(_ s: String) -> String {
         String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))

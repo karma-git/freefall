@@ -1,0 +1,39 @@
+{
+  "id": "real-105-ouvre-les-reglages",
+  "goal": "ouvre les Réglages",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "open-app",
+    "keyboard",
+    "french"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): the French name of System Settings",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "System Settings"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "System Settings"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "System Settings"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -49,7 +49,7 @@ def serve_config(env, *argv):
     """The Config `freefall serve ARGV` would listen with (the server is not started)."""
     seen = {}
 
-    async def fake_serve(host, port, cfg, on_listening=None):
+    async def fake_serve(host, port, cfg, on_listening=None, allow_remote=False):
         seen["cfg"] = cfg
 
     env.setattr(server_mod, "serve", fake_serve)
@@ -101,7 +101,7 @@ def test_the_apps_brain_without_an_openai_key_reports_no_openai_job(env, capsys)
     env.setenv("FREEFALL_APP_KEYS", "OPENROUTER_API_KEY")
     seen = {}
 
-    async def fake_serve(host, port, cfg, on_listening=None):
+    async def fake_serve(host, port, cfg, on_listening=None, allow_remote=False):
         seen["cfg"] = cfg
 
     env.setattr(server_mod, "serve", fake_serve)
@@ -119,7 +119,7 @@ def test_speech_to_text_turned_off_stays_off_with_a_deepseek_planner(env):
     assert cli._key_vendor("off") is None
     seen = {}
 
-    async def fake_serve(host, port, cfg, on_listening=None):
+    async def fake_serve(host, port, cfg, on_listening=None, allow_remote=False):
         seen["cfg"] = cfg
 
     env.setattr(server_mod, "serve", fake_serve)

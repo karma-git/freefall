@@ -1,0 +1,67 @@
+{
+  "id": "real-070-ouvre-appli-absente",
+  "goal": "Ouvre Notes, puis ouvre l'application Zorglub",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "french",
+    "open-app",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French: a part that cannot be done",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Notes"
+        }
+      },
+      {
+        "answer_has": {
+          "text": "Zorglub"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notes"
+      }
+    },
+    {
+      "agent_answer": {
+        "text": "Notes est ouvert ; l'application Zorglub n'existe pas."
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "ouvrir Notes",
+      "check": {
+        "window_open": {
+          "app": "Notes"
+        }
+      },
+      "named_by": [
+        "notes"
+      ]
+    },
+    {
+      "name": "ouvrir Zorglub (absente)",
+      "check": null,
+      "named_by": [
+        "zorglub"
+      ]
+    }
+  ]
+}

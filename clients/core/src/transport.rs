@@ -32,7 +32,10 @@ pub trait Transport {
 }
 
 /// Parse `ws://HOST:PORT/v1/session` and refuse anything that is not loopback.
-pub fn loopback_addr(url: &str) -> Result<SocketAddr, String> {
+/// Returns every resolved loopback address with IPv4 ahead of IPv6 (`localhost`
+/// resolves to both `::1` and `127.0.0.1` on Windows and macOS, while the brain
+/// binds `127.0.0.1`).
+pub fn loopback_addrs(url: &str) -> Result<Vec<SocketAddr>, String> {
     let rest = url
         .strip_prefix("ws://")
         .ok_or("only ws:// to a local brain is supported")?;
@@ -46,15 +49,58 @@ pub fn loopback_addr(url: &str) -> Result<SocketAddr, String> {
     if authority.contains('@') {
         return Err("no credentials in the brain URL".into());
     }
-    let addrs: Vec<SocketAddr> = authority
+    let mut addrs: Vec<SocketAddr> = authority
         .to_socket_addrs()
         .map_err(|e| format!("bad brain address: {e}"))?
         .collect();
-    let addr = addrs.first().copied().ok_or("bad brain address")?;
+    if addrs.is_empty() {
+        return Err("bad brain address".into());
+    }
     if !addrs.iter().all(|a| a.ip().is_loopback()) {
         return Err("the brain must be on this machine (loopback)".into());
     }
-    Ok(addr)
+    order_loopback_addrs(&mut addrs);
+    Ok(addrs)
+}
+
+/// Prefer IPv4 loopback ahead of IPv6 while preserving relative order: the
+/// brain binds `127.0.0.1` by default, and on Windows a refused `::1` connect
+/// waits out ~2 s of OS retries before failing.
+fn order_loopback_addrs(addrs: &mut [SocketAddr]) {
+    addrs.sort_by_key(|a| !a.is_ipv4());
+}
+
+/// Parse `ws://HOST:PORT/v1/session` and return the first loopback address.
+pub fn loopback_addr(url: &str) -> Result<SocketAddr, String> {
+    loopback_addrs(url).map(|addrs| addrs[0])
+}
+
+/// Connect to the first reachable address in `addrs` within the shared
+/// `timeout`, dividing the remaining budget across remaining addresses so a
+/// slow refused IPv6 loopback on Windows still leaves time for `127.0.0.1`.
+fn connect_loopback(addrs: &[SocketAddr], timeout: Duration) -> Result<(TcpStream, SocketAddr), String> {
+    if addrs.is_empty() {
+        return Err("bad brain address".into());
+    }
+    if !addrs.iter().all(|a| a.ip().is_loopback()) {
+        return Err("the brain must be on this machine (loopback)".into());
+    }
+    let deadline = deadline_after(timeout);
+    let mut last_err = None;
+    for (i, addr) in addrs.iter().enumerate() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let left = (addrs.len() - i) as u32;
+        let step = (remaining / left).max(Duration::from_nanos(1));
+        match TcpStream::connect_timeout(addr, step) {
+            Ok(stream) => return Ok((stream, *addr)),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let reason = last_err.map_or_else(|| "timed out".into(), |e| e.to_string());
+    Err(format!("cannot reach the brain: {reason}"))
 }
 
 /// A plain HTTP answer means something else owns the port (Docker Desktop on
@@ -79,7 +125,7 @@ fn handshake_error<R: tungstenite::handshake::HandshakeRole>(
 const PIPE_CHUNKS: usize = 64;
 
 /// `timeout` from now, or a year from now when that would overflow.
-fn deadline_after(timeout: Duration) -> Instant {
+pub(crate) fn deadline_after(timeout: Duration) -> Instant {
     let now = Instant::now();
     now.checked_add(timeout)
         .or_else(|| now.checked_add(Duration::from_secs(365 * 24 * 3600)))
@@ -251,8 +297,8 @@ impl WsTransport {
 
     /// `write_timeout` bounds one frame write; tests use a short one.
     pub fn connect_with(url: &str, timeout: Duration, write_timeout: Duration) -> Result<Self, String> {
-        let addr = loopback_addr(url)?;
-        let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("cannot reach the brain: {e}"))?;
+        let addrs = loopback_addrs(url)?;
+        let (stream, addr) = connect_loopback(&addrs, timeout)?;
         stream.set_nodelay(true).ok();
         // Writes stay blocking writes on the socket, bounded by SO_SNDTIMEO; a
         // write that times out ends the session (see `send_error`). Reads never
@@ -371,6 +417,76 @@ mod tests {
         assert!(loopback_addr("ws://127.0.0.1:8765/other").is_err());
         let with_credentials = format!("ws://user{}127.0.0.1:8765/v1/session", '@');
         assert!(loopback_addr(&with_credentials).is_err());
+        assert!(!loopback_addrs("ws://localhost:8765/v1/session").unwrap().is_empty());
+    }
+
+    #[test]
+    fn connect_falls_back_across_loopback_addresses() {
+        use std::net::TcpListener;
+
+        let live = TcpListener::bind("127.0.0.1:0").unwrap();
+        let live_addr = live.local_addr().unwrap();
+        let dead = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        drop(dead);
+
+        let server = std::thread::spawn(move || live.accept().unwrap());
+        let (stream, chosen) = connect_loopback(&[dead_addr, live_addr], Duration::from_secs(5)).unwrap();
+        assert_eq!(chosen, live_addr);
+        assert_eq!(stream.peer_addr().unwrap(), live_addr);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn connect_never_tries_a_list_with_a_non_loopback_address() {
+        use std::net::TcpListener;
+
+        // A live loopback brain is first in the list; one entry is off the
+        // machine. The whole list is refused before any connect, so the
+        // listener never sees a connection.
+        let live = TcpListener::bind("127.0.0.1:0").unwrap();
+        live.set_nonblocking(true).unwrap();
+        let live_addr = live.local_addr().unwrap();
+        let remote: SocketAddr = "10.0.0.2:8765".parse().unwrap();
+        let err = connect_loopback(&[live_addr, remote], Duration::from_secs(1)).unwrap_err();
+        assert!(err.contains("loopback"), "{err}");
+        assert!(live.accept().is_err(), "a connection reached the listener");
+        // IPv4-mapped loopback is not loopback to std: refused, as before.
+        assert!(loopback_addrs("ws://[::ffff:127.0.0.1]:8765/v1/session").is_err());
+        assert!(connect_loopback(&[], Duration::from_secs(1)).is_err());
+    }
+
+    #[test]
+    fn order_loopback_addrs_prefers_ipv4_before_ipv6() {
+        let v6: SocketAddr = "[::1]:8765".parse().unwrap();
+        let v4: SocketAddr = "127.0.0.1:8765".parse().unwrap();
+        let mut addrs = vec![v6, v4];
+        order_loopback_addrs(&mut addrs);
+        assert_eq!(addrs, vec![v4, v6]);
+    }
+
+    #[test]
+    fn localhost_connects_to_ipv4_only_brain() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("ws://localhost:{port}/v1/session");
+        if !("localhost", port).to_socket_addrs().unwrap().any(|a| a.is_ipv4()) {
+            return;
+        }
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            ws.send(Message::text("ok")).unwrap();
+            let _ = ws.close(None);
+        });
+        let mut client = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            client.recv(Duration::from_secs(2)).unwrap(),
+            Some(Incoming::Text("ok".into()))
+        );
+        server.join().unwrap();
     }
 
     #[test]
@@ -464,6 +580,21 @@ mod tests {
         assert!(deadline_after(Duration::MAX) > Instant::now());
     }
 
+    #[test]
+    fn ws_connect_handles_a_huge_timeout() {
+        let (url, brain) = brain(|mut ws| {
+            ws.send(Message::text("ok")).unwrap();
+            let _ = ws.close(None);
+        });
+        let mut client = WsTransport::connect(&url, Duration::MAX).unwrap();
+        assert_eq!(
+            client.recv(Duration::from_secs(2)).unwrap(),
+            Some(Incoming::Text("ok".into()))
+        );
+        drop(client);
+        brain.join().unwrap();
+    }
+
     /// A brain on a loopback port that runs `serve` on the accepted socket.
     fn brain<F>(serve: F) -> (String, std::thread::JoinHandle<()>)
     where
@@ -500,11 +631,19 @@ mod tests {
 
     #[test]
     fn ws_messages_survive_many_short_timeouts() {
-        let (url, brain) = brain(|mut ws| {
+        // Halfway, the brain waits until the client has timed out on an empty
+        // socket at least once (a signal, with a 10 s guard), so the timeouts
+        // this test is about always happen; the 30 ms pauses alone could all
+        // pass unseen while a busy runner kept the client off the CPU.
+        let (timed_out_tx, timed_out_rx) = std::sync::mpsc::channel::<()>();
+        let (url, brain) = brain(move |mut ws| {
             for n in 0..200 {
                 ws.send(Message::text(format!("m{n}"))).unwrap();
                 if n % 50 == 0 {
                     std::thread::sleep(Duration::from_millis(30));
+                }
+                if n == 100 {
+                    let _ = timed_out_rx.recv_timeout(Duration::from_secs(10));
                 }
             }
             ws.send(Message::binary(vec![9u8; 200_000])).unwrap();
@@ -524,7 +663,10 @@ mod tests {
                 Some(Incoming::Text(s)) => texts.push(s),
                 Some(Incoming::Binary(b)) => binary = Some(b),
                 Some(Incoming::Closed) => panic!("closed early"),
-                None => timeouts += 1,
+                None => {
+                    timeouts += 1;
+                    let _ = timed_out_tx.send(());
+                }
             }
         }
         assert_eq!(texts, (0..200).map(|n| format!("m{n}")).collect::<Vec<_>>());

@@ -1,0 +1,284 @@
+{
+  "about": "Hand-written English transcripts for the local addressed_to_agent decider (public #3387). Written before reading the matching rules. 'request' lines are things a user says to Freefall; 'background' lines are speech in the room that is not addressed to it. Balanced by design: the rates are not real-world error rates.",
+  "issue": {
+    "request": [
+      "Open the shop page.",
+      "Bring up the shop page.",
+      "Pull up the last email from Caroline.",
+      "Read the highlighted bit out loud.",
+      "Bookmark this for later.",
+      "Make the video fill the screen."
+    ],
+    "background": [
+      "The shop is open today.",
+      "The shop is busy today.",
+      "James, can you proofread the first paragraph?",
+      "I thought the library stayed open late.",
+      "I'll send it when I get home.",
+      "I used to play that album in the car.",
+      "There's a long silence at the start."
+    ]
+  },
+  "scenarios": {
+    "email": {
+      "request": [
+        "Reply to Sarah and say I'll be there at noon.",
+        "Show me unread emails from this week.",
+        "Archive this message.",
+        "Find the invoice Tom sent me last month.",
+        "Draft a reply thanking them for the update.",
+        "Forward this to the design team.",
+        "Mark all of these as read.",
+        "Search my inbox for the flight confirmation.",
+        "Could you attach the budget spreadsheet to this email?",
+        "Move this thread to the receipts folder."
+      ],
+      "background": [
+        "She never replied to my email about the party.",
+        "My inbox has been a mess since Monday.",
+        "Did you get the message I sent you yesterday?",
+        "I forwarded it to him before lunch.",
+        "Emily, can you send me the minutes from the meeting?",
+        "The newsletter goes out every Friday.",
+        "I always forget to check the spam folder.",
+        "He writes the longest emails I have ever seen.",
+        "We should reply to them sometime next week.",
+        "Mark said the invoice was already paid."
+      ]
+    },
+    "browser": {
+      "request": [
+        "Go to the weather forecast for Lisbon.",
+        "Open a new tab.",
+        "Search for vegetarian lasagna recipes.",
+        "Scroll down a bit.",
+        "Go back to the previous page.",
+        "Reload this page.",
+        "Close this tab.",
+        "Zoom in on the page.",
+        "Click the sign in button.",
+        "Take me to the second result."
+      ],
+      "background": [
+        "The page took forever to load this morning.",
+        "I left about forty tabs open last night.",
+        "That website closed down years ago.",
+        "Have you seen the new search engine everybody is talking about?",
+        "My browser keeps crashing on that site.",
+        "Lucas, could you look up the train times for me?",
+        "I clicked on an ad by accident and it opened ten windows.",
+        "The search results were completely useless.",
+        "I read an article about it on the train.",
+        "Scrolling through the news makes me anxious."
+      ]
+    },
+    "documents": {
+      "request": [
+        "Make the title bold.",
+        "Undo that.",
+        "Delete the last sentence.",
+        "Change the font to Helvetica.",
+        "Insert a table with three columns.",
+        "Save this document as a PDF.",
+        "Fix the spelling in this paragraph.",
+        "Copy the second paragraph.",
+        "Summarize this document for me.",
+        "Highlight the dates in yellow."
+      ],
+      "background": [
+        "The report is due on Thursday.",
+        "Anna, can you check the second section before we submit it?",
+        "I deleted the wrong file once and lost a whole week of work.",
+        "Her essay was really well written.",
+        "We copied most of the template from last year.",
+        "The font on that poster is hideous.",
+        "I'll finish the draft tonight.",
+        "Our professor hates tables in reports.",
+        "That paragraph needs more work but not today.",
+        "The printer ran out of ink again."
+      ]
+    },
+    "music": {
+      "request": [
+        "Play some jazz.",
+        "Skip this song.",
+        "Turn the volume down.",
+        "Pause the music.",
+        "Shuffle my workout playlist.",
+        "Add this song to my favorites.",
+        "Play the next track.",
+        "Put on something relaxing.",
+        "What song is this?",
+        "Repeat this album."
+      ],
+      "background": [
+        "That band played at our wedding.",
+        "My brother plays the guitar every evening.",
+        "This song reminds me of summer.",
+        "The concert starts at eight.",
+        "I can't stand that album.",
+        "She skipped the chorus every time.",
+        "Noah, turn that down, I'm on a call.",
+        "The neighbors play their music way too loud.",
+        "We listened to the whole record on the drive.",
+        "Jazz was never really my thing."
+      ]
+    },
+    "video": {
+      "request": [
+        "Pause the video.",
+        "Skip ahead thirty seconds.",
+        "Turn on subtitles.",
+        "Go full screen.",
+        "Rewind ten seconds.",
+        "Play the next episode.",
+        "Mute the video.",
+        "Slow the playback down.",
+        "Exit full screen.",
+        "Resume where I left off."
+      ],
+      "background": [
+        "The movie starts with a long chase scene.",
+        "We watched three episodes last night.",
+        "The subtitles were way out of sync.",
+        "I fell asleep before the ending.",
+        "That trailer gives away the whole plot.",
+        "Maya, can you pause it while I get snacks?",
+        "The second season was much better.",
+        "My kids could watch that cartoon all day.",
+        "The video quality was terrible on the plane.",
+        "He paused the film right at the best part."
+      ]
+    },
+    "calendar": {
+      "request": [
+        "What's on my calendar tomorrow?",
+        "Schedule a meeting with Priya on Friday at three.",
+        "Move my dentist appointment to next week.",
+        "Cancel the two o'clock meeting.",
+        "Remind me to call mom at six.",
+        "Set a timer for twenty minutes.",
+        "Add lunch with Ben to Thursday.",
+        "When is my next meeting?",
+        "Block out tomorrow morning for focused work.",
+        "Create an event for the team offsite."
+      ],
+      "background": [
+        "The meeting ran an hour over.",
+        "I have a dentist appointment on Tuesday.",
+        "They moved the deadline again.",
+        "Can we push lunch to one, Daniel?",
+        "My calendar is completely full this week.",
+        "The offsite was canceled because of the weather.",
+        "I always forget to set reminders.",
+        "We should schedule a call with them soon.",
+        "Her birthday is next Saturday.",
+        "The timer on the oven is broken."
+      ]
+    },
+    "files": {
+      "request": [
+        "Open my downloads folder.",
+        "Rename this file to final report.",
+        "Create a new folder called taxes.",
+        "Move these photos to the vacation folder.",
+        "Find the presentation from last week.",
+        "Show me the largest files on my desktop.",
+        "Empty the trash.",
+        "Sort these files by date.",
+        "Zip this folder.",
+        "Duplicate this file."
+      ],
+      "background": [
+        "My desktop is covered in screenshots.",
+        "I lost the folder with all the receipts.",
+        "The backup drive is almost full.",
+        "Olivia, can you rename the files before you upload them?",
+        "I moved everything to the cloud last year.",
+        "Those files are way too big to email.",
+        "The download finished while I was asleep.",
+        "I keep my photos in a shoebox, honestly.",
+        "Somebody deleted the shared folder.",
+        "The trash gets emptied every thirty days."
+      ]
+    },
+    "messaging": {
+      "request": [
+        "Message Alex that I'm running late.",
+        "Open my chat with Jordan.",
+        "Send a thumbs up to the last message.",
+        "Read my latest messages.",
+        "Start a video call with Grandma.",
+        "Tell the team channel the build is fixed.",
+        "Show me the photo Sam sent earlier.",
+        "Reply with sounds good.",
+        "Text Chris happy birthday.",
+        "Mute this group chat."
+      ],
+      "background": [
+        "Alex texted me at three in the morning.",
+        "The group chat has been quiet all week.",
+        "I'll call you back after dinner.",
+        "Jordan never answers his phone.",
+        "She sent me a hundred memes today.",
+        "Leo, tell your sister dinner is ready.",
+        "I muted that group months ago.",
+        "We video called for two hours on Sunday.",
+        "My phone died in the middle of the call.",
+        "He replied with just a thumbs up."
+      ]
+    },
+    "shopping": {
+      "request": [
+        "Add this to my cart.",
+        "Show me cheaper options.",
+        "Check the price of the blue jacket.",
+        "Sort the results by lowest price.",
+        "Filter by free shipping.",
+        "Track my latest order.",
+        "Find running shoes in size ten.",
+        "Compare these two laptops.",
+        "Show me the reviews for this one.",
+        "Remove the socks from my cart."
+      ],
+      "background": [
+        "The store closes at nine on weekends.",
+        "I bought these shoes on sale last year.",
+        "Prices have gone up so much lately.",
+        "My order still hasn't shipped.",
+        "Sophie, can you check if they have it in red?",
+        "That jacket looked better online.",
+        "We should compare prices before buying anything.",
+        "The reviews on that blender were awful.",
+        "I returned the laptop after a week.",
+        "Free shipping always gets me."
+      ]
+    },
+    "settings": {
+      "request": [
+        "Turn on dark mode.",
+        "Make the screen brighter.",
+        "Connect to the office wifi.",
+        "Turn off Bluetooth.",
+        "Increase the text size.",
+        "Show me how much battery is left.",
+        "Switch to the other keyboard layout.",
+        "Turn on do not disturb.",
+        "Lower the screen brightness.",
+        "Change my wallpaper to something darker."
+      ],
+      "background": [
+        "The wifi in this cafe is terrible.",
+        "My laptop battery barely lasts two hours.",
+        "Dark mode is easier on my eyes.",
+        "I turned off notifications on my phone last week.",
+        "Ethan, can you turn the lights off on your way out?",
+        "The update broke my bluetooth headphones.",
+        "The screen is too bright at night.",
+        "My old keyboard had a much better layout.",
+        "We changed the wifi password yesterday.",
+        "I never touch the default settings."
+      ]
+    }
+  }
+}

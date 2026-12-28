@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What the client remembers about an element when it lists it in an
@@ -25,6 +26,58 @@ public struct ElementSnapshot: Equatable, Sendable {
     public var center: (x: Double, y: Double)? {
         guard frame.count == 4 else { return nil }
         return (frame[0] + frame[2] / 2, frame[1] + frame[3] / 2)
+    }
+}
+
+/// Whole-screen tables (no target app): only what is not under another
+/// app's window, so the brain never takes a covered element for what a
+/// click there reaches. Pure, testable without the window server.
+public enum ScreenTableFilter {
+    /// One on-screen window that can be over an element, front to back:
+    /// normal windows (layer 0) and those above them (floating panels,
+    /// modal and system prompts, other apps' menus), but not the Dock, the
+    /// menu bar or its status items (`passThrough`).
+    public struct Window: Sendable {
+        public var pid: Int32
+        public var rect: CGRect
+        public var layer: Int
+        public init(pid: Int32, rect: CGRect, layer: Int = 0) {
+            self.pid = pid
+            self.rect = rect
+            self.layer = layer
+        }
+    }
+
+    /// Window levels that never take an element's place in a table: the
+    /// Dock (20), the menu bar (24) and its status items (25). The app's
+    /// own menu bar items sit under them. Every other level above normal
+    /// counts, so a system prompt over an app hides the app's elements there.
+    public static let passThrough: Set<Int> = [20, 24, 25]
+
+    /// A window from the window list that can cover an element: on a level
+    /// at or above normal, not `passThrough`, and drawn (alpha above 0).
+    public static func covers(layer: Int, alpha: Double) -> Bool {
+        layer >= 0 && !passThrough.contains(layer) && alpha > 0
+    }
+
+    /// No window of another app in front of the element's own window (the
+    /// first of `pid`'s windows under its centre; every window when none
+    /// is) overlaps any part of its frame. A wide row half under a prompt is
+    /// covered as a whole: a click on the prompt part must never be named by
+    /// the row. Elements of an open menu or popover are kept over another
+    /// app's normal window (they draw above it), not under a window above
+    /// normal level (a floating panel or a system prompt). No frame: covered.
+    public static func uncovered(_ snap: ElementSnapshot, layer: String?, pid: Int32, windows: [Window]) -> Bool {
+        guard let c = snap.center else { return false }
+        let rect = CGRect(x: snap.frame[0], y: snap.frame[1], width: snap.frame[2], height: snap.frame[3])
+        let centre = CGPoint(x: c.x, y: c.y)
+        let menu = layer == "menu" || layer == "popover"
+        let own = windows.firstIndex { $0.pid == pid && $0.rect.contains(centre) } ?? windows.endIndex
+        for w in windows[..<own] where w.pid != pid && !(menu && w.layer == 0) {
+            let overlap = w.rect.intersection(rect)
+            if !overlap.isNull && overlap.width > 0 && overlap.height > 0 { return false }
+        }
+        return true
     }
 }
 

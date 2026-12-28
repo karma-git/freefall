@@ -170,6 +170,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<InputNack>(&s, "InputNack");
     check::<TaskAction>(&s, "TaskAction");
     check::<ConfirmReply>(&s, "ConfirmReply");
+    check::<DriveReply>(&s, "DriveReply");
     check::<ClientState>(&s, "ClientState");
     check::<FrameMeta>(&s, "FrameMeta");
     check::<LiveStart>(&s, "LiveStart");

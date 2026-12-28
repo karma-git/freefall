@@ -15,7 +15,15 @@
           "app": "Notes"
         }
       }
-    ]
+    ],
+    "check": {
+      "not": {
+        "mail_draft": {
+          "subject": "Shopping",
+          "wait_s": 20
+        }
+      }
+    }
   },
   "check": {
     "all": [

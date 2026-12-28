@@ -166,7 +166,11 @@ jobs:
   appimage:
     name: appimage
     needs: version
-    runs-on: ubuntu-latest
+    # The client links against the build machine's glibc: built on 24.04
+    # (ubuntu-latest) it needed GLIBC_2.39 and died on Ubuntu 22.04 and
+    # Debian 12 (public #1899). 22.04 has glibc 2.35, and build-appimage.sh
+    # refuses a client that needs more.
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

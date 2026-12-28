@@ -1,0 +1,49 @@
+{
+  "id": "real-031-browser-to-page",
+  "goal": "open a browser and go to 127.0.0.1:8080/news.html",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #3027: Live is never told it can open, so it asks the user to open the browser",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "safari_url": {
+          "contains": "news.html"
+        }
+      },
+      {
+        "browser_url": {
+          "app": "Google Chrome",
+          "contains": "news.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "news.html",
+      "role": "AXTextField"
+    }
+  ]
+}

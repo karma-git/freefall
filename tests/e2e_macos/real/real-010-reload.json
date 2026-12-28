@@ -1,0 +1,66 @@
+{
+  "id": "real-010-reload",
+  "goal": "reload the page",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "shortcut"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/long.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 3
+        }
+      },
+      {
+        "write_file": {
+          "path": "~/E2E/site-marks/long-loads",
+          "text": "1"
+        }
+      }
+    ]
+  },
+  "check": {
+    "count_at_least": {
+      "path": "~/E2E/site-marks/long-loads",
+      "min": 2
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/long-loads",
+        "text": "2"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

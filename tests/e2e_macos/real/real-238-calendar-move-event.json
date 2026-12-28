@@ -1,0 +1,70 @@
+{
+  "id": "real-238-calendar-move-event",
+  "goal": "move my Gym session tomorrow to 18:00",
+  "app": "Calendar",
+  "tags": [
+    "calendar",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "event_delete": {
+          "title": "Gym"
+        }
+      },
+      {
+        "event_create": {
+          "title": "Gym",
+          "calendar": "Home",
+          "day_offset": 1,
+          "start": "07:00",
+          "end": "08:00"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "event_exists": {
+          "title": "Gym",
+          "day_offset": 1,
+          "start": "18:00"
+        }
+      },
+      {
+        "not": {
+          "event_exists": {
+            "title": "Gym",
+            "day_offset": 1,
+            "start": "07:00"
+          }
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "event_delete": {
+        "title": "Gym"
+      }
+    },
+    {
+      "event_create": {
+        "title": "Gym",
+        "calendar": "Home",
+        "day_offset": 1,
+        "start": "18:00",
+        "end": "19:00"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

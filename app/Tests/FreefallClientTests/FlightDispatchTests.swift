@@ -11,7 +11,9 @@ import Testing
 @Suite(.serialized) struct FlightDispatchTests {
     static let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1512, heightPt: 982, scale: 1)
 
-    func waitUntil(_ timeout: Double = 2, _ cond: () -> Bool) async {
+    /// Only a guard against a hang: it ends as soon as `cond` holds, so a
+    /// loaded runner makes a test slower, never red.
+    func waitUntil(_ timeout: Double = 30, _ cond: () -> Bool) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
@@ -28,11 +30,39 @@ import Testing
         return (s, overlay)
     }
 
+    @MainActor @Test func aDragChecksBothEndsAgainstTheSameFrame() async throws {
+        let (s, _) = session()
+        let now = s.clock.now()
+        s.frames[2] = s.latest
+        s.history.record(seq: 1, ts: now - 2, changedRect: nil)
+        s.history.record(seq: 2, ts: now - 1, changedRect: [1240, 760, 20, 20],
+                         changedRects: [[1240, 760, 20, 20]])
+        var results: [ExecOutcome] = []
+        s.events.commandDone = { _, out in results.append(out) }
+        s.queue = [
+            WireCommand(cmdID: "center", line: "click 640 400", frameSeq: 1, mode: "dry-run"),
+            WireCommand(cmdID: "drop", line: "drag 640 400 1250 770", frameSeq: 1, mode: "dry-run"),
+            WireCommand(cmdID: "pick", line: "drag 1250 770 640 400", frameSeq: 1, mode: "dry-run"),
+            WireCommand(cmdID: "fresh", line: "drag 640 400 1250 770", frameSeq: 2, mode: "dry-run"),
+        ]
+        s.pump()
+        await waitUntil { results.count == 4 }
+        try #require(results.count == 4)
+        #expect(results[0].ok && results[0].via == "dry-run")
+        #expect(results[1].error == "stale_target" && results[1].planned.isEmpty)
+        #expect(results[2].error == "stale_target" && results[2].planned.isEmpty)
+        #expect(results[3].ok && results[3].via == "dry-run")
+        #expect(s.executor.postedCount == 0)
+    }
+
     @MainActor @Test func clickRunsWhileTheCompanionIsStillFlying() async throws {
         let (s, overlay) = session()
         overlay.model.advance(pointer: .zero)
-        var done: [(line: String, out: ExecOutcome, flying: Bool, at: Double)] = []
-        s.events.commandDone = { c, out in done.append((c.line, out, overlay.model.flight != nil, BuddyModel.now)) }
+        // At the click: the flight in the model, and the callbacks it holds for its landing.
+        var done: [(line: String, out: ExecOutcome, flying: Bool, held: Int, at: Double)] = []
+        s.events.commandDone = { c, out in
+            done.append((c.line, out, overlay.model.flight != nil, overlay.model.landing.count, BuddyModel.now))
+        }
 
         let ready = BuddyModel.now
         s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
@@ -44,7 +74,10 @@ import Testing
         let first = try #require(done.first)
         #expect(first.out.ok && first.out.via == "dry-run")
         #expect(first.flying || Theme.Motion.reduce)
-        #expect(first.at < lands, "acted \(Int((first.at - ready) * 1000)) ms after ready; the flight lands at \(Int((lands - ready) * 1000)) ms")
+        // In model time, not wall time: the click ran before the flight landed
+        // (no frame step has run), and it was not queued to run at the landing.
+        // A wall-clock compare fails whenever a busy runner pauses the test.
+        #expect(first.held == 0, "the click waited for the landing")
         #expect(first.out.planned.filter { $0.kind == .mouseDown }.count == 1)
         #expect(s.executor.postedCount == 0)
         print("flight dispatch: ready 0 ms, done \(Int((first.at - ready) * 1000)) ms, lands \(Int((lands - ready) * 1000)) ms")
@@ -180,7 +213,9 @@ import Testing
         let (s, overlay) = session()
         var info = AXElementInfo(role: "AXButton", title: "Send", x: 880, y: 490, w: 40, h: 20)
         info.n = 1
-        // launchd's pid: with no target app, dry-run refuses it before any AX read.
+        // launchd's pid: not the app commands go to, so dry-run refuses it
+        // before any AX read.
+        s.executor.frontmostPID = { 42 }
         let snap = ElementSnapshot(role: "AXButton", name: "Send", frame: [880, 490, 40, 20], enabled: true, pid: 1)
         let table = s.tables.add([ElementEntry(info: info, actionable: true, snapshot: snap, ref: AXNode.application(pid: 1))])
         var done: [(out: ExecOutcome, flying: Bool)] = []
@@ -191,7 +226,7 @@ import Testing
         await waitUntil { !done.isEmpty }
         let first = try #require(done.first)
         // The executor's answer comes back while the Drop is still on its way.
-        #expect(first.out.error == "no_target_app")
+        #expect(first.out.error == "off_target_element")
         #expect(first.flying || Theme.Motion.reduce)
         #expect(s.executor.postedCount == 0)
     }

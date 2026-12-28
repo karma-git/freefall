@@ -36,8 +36,7 @@ from time import perf_counter
 import httpx
 
 from ..providers._http import client
-from ..providers.base import ProviderError, parse_retry_after
-from .base import MalformedDecision
+from .base import MalformedDecision, http_refusal
 from .structured import answers, levels, validate
 
 MODEL = "gemini-decision-2"
@@ -168,15 +167,10 @@ class GeminiDecider:
             headers={"x-goog-api-key": key},
             timeout=httpx.Timeout(30.0, connect=10.0),
         )
-        if response.status_code in (408, 429) or response.status_code >= 500:
-            # Busy, rate limited or down: a failed decider, not an answer.
-            raise ProviderError(
-                f"Gemini Decisions answered HTTP {response.status_code}",
-                status=response.status_code,
-                retry_after=parse_retry_after(response.headers.get("retry-after")),
-            )
         if response.status_code >= 400:
-            raise MalformedDecision(f"Gemini Decisions answered HTTP {response.status_code}")
+            # Busy, rate limited or down (408, a plain 429, 5xx): a failed
+            # decider. Any other refusal, or no credit left: the gate asks.
+            raise http_refusal("Gemini Decisions", response)
         try:
             reply = response.json()
             result = answers(questions, rows(questions, reply), self.name, start)

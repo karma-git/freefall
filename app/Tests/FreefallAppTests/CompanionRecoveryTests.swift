@@ -81,6 +81,17 @@ struct CompanionRecoveryTests {
         s.events.disconnected("Drive requires Input Monitoring")
         #expect(starts() == 0 && state.reconnectAttempt == 0)
         #expect(state.status == .unreachable("Drive requires Input Monitoring"))
+        // The card names the switch, not the brain (public #2862).
+        #expect(state.answerIsProblem && state.answer?.contains("Privacy & Security > Input Monitoring") == true)
+    }
+
+    /// Any other refusal says nothing about Input Monitoring.
+    @Test func otherRefusalsDoNotNameInputMonitoring() {
+        let (state, _, _) = app()
+        let s = session(state)
+        state.status = .connecting
+        s.events.disconnected("closed (1006)")
+        #expect(state.answer?.contains("Input Monitoring") != true)
     }
 
     @Test func aSessionClosedOnPurposeDoesNotRecover() {
@@ -90,6 +101,53 @@ struct CompanionRecoveryTests {
         _ = session(state)  // replaced (a reconnect for a mode change)
         old.events.disconnected("closed (1000)")
         #expect(starts() == 0 && state.reconnectAttempt == 0 && state.status == .connected)
+    }
+
+    /// A model or key change restarts our own brain: the brain closes its
+    /// socket on the way down, and that close must not read as a lost
+    /// connection. The old session ends first, so no "Lost the brain" and no
+    /// "Back online" over a restart the user asked for.
+    @Test func restartingOurOwnBrainShowsNoLostConnection() {
+        let (state, starts, _) = app()
+        state.onboarded = true
+        state.provider = "Local"
+        state.model = "qwen3-vl:4b-instruct"
+        state.consent = Disclosure.Consent(accepted: [])  // agreed that nothing leaves the Mac
+        #expect(state.disclosureAccepted)
+        var brainStarts = 0
+        state.ensureBrain = { _, _ in brainStarts += 1 }  // the new brain is still starting
+        state.brainIsRunning = { true }
+        let old = session(state)
+        old.events.connected(SessionCreated(session: "old"))
+        state.showAnswer("84 × 36 = 3024")
+        var stopped = false
+        state.stopOwnBrain = { done in
+            stopped = true
+            old.events.disconnected("closed (1001)")  // the brain going away, as SIGTERM does
+            done()
+        }
+        state.model = "qwen3-vl:8b-instruct"
+        state.brainSettingsChanged()  // what Settings > Models does on a pick
+        #expect(stopped && brainStarts == 1 && starts() == 0 && state.reconnectAttempt == 0)
+        #expect(state.overlay.model.labelText != CompanionNotice.reconnecting(reason: "", attempt: 1, of: 5).short)
+        #expect(state.answer == "84 × 36 = 3024" && !state.answerIsProblem, "the answer card stays")
+        #expect(state.status == .connecting)
+    }
+
+    /// A brain that dies mid-task (kill -9, a crash) still shows it at once.
+    @Test func aBrainKilledMidTaskStillShowsTheLostConnection() {
+        let (state, _, _) = app()
+        state.ensureBrain = { _, _ in }  // the retry is still connecting
+        let s = session(state)
+        s.events.connected(SessionCreated(session: "s1"))
+        state.tasks = []
+        TaskBook.update(TaskUpdated(taskID: "t", state: "active", title: "what is 84 times 36"),
+                        session: "s1", mode: "drive", in: &state.tasks)
+        s.events.disconnected("closed (1006)")
+        #expect(state.reconnectAttempt == 1)
+        #expect(state.overlay.model.labelText == "Lost the brain. Reconnecting")
+        #expect(state.answerIsProblem && state.answer?.contains("lost its connection") == true)
+        #expect(state.tasks.map(\.state) == ["stopped"])
     }
 
     @Test func aLongErrorFitsTheCompanionAndTheCardHasItAll() throws {

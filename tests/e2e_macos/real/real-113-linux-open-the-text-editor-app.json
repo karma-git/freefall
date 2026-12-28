@@ -1,0 +1,34 @@
+{
+  "id": "real-113-linux-open-the-text-editor-app",
+  "goal": "open the text editor app",
+  "app": "Text Editor",
+  "tags": [
+    "texteditor",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "the open ladder (v0.4.0): Linux: a desktop entry by its Name",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Text Editor"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Text Editor"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -331,6 +331,17 @@ def test_session_warms_the_planner_and_decider_servers_that_have_keys(monkeypatc
     assert _warmed(Config(provider="openai:gpt-6-luna", decider="openai:gpt-6-luna")) == ["https://api.openai.com/v1"]
 
 
+def test_session_warms_before_the_task_path_loaded(monkeypatch):
+    # A warm-up that runs before Session.create loaded the task path (a test,
+    # a bench) loads it itself instead of failing on an unbound _http.
+    from freefall.server import session
+
+    monkeypatch.delattr(session, "_http")
+    monkeypatch.setattr(session, "_task_path_loaded", False)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    assert _warmed(Config(provider="openai:gpt-6-luna", decider="openai:gpt-6-luna")) == ["https://api.openai.com/v1"]
+
+
 def test_session_warms_nothing_for_stand_ins_local_models_or_missing_keys(monkeypatch):
     for k in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(k, raising=False)

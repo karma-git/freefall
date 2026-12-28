@@ -180,9 +180,14 @@ public enum BrainLaunch {
 
     /// Plain words when the app talks to a brain it did not start: keys saved
     /// in the app are not pushed to it.
+    /// The URL is shown in its display form (`displayURL`): no user name,
+    /// password, query or fragment, so a token in it never reaches the UI.
+    /// A brain on another machine gets `remoteNote` first.
     public static func externalBrainNote(brainURL: String, provider name: String, keySaved: Bool) -> String {
         let p = provider(named: name)
-        var note = "Using the brain already running at \(brainURL)."
+        let url = URLComponents(string: brainURL.trimmingCharacters(in: .whitespacesAndNewlines))?.url
+        var note = url.flatMap(remoteNote).map { $0 + " " } ?? ""
+        note += "Using the brain already running at \(url.map(displayURL) ?? "the address in Settings > Brain")."
         if let account = p.keyAccount, keySaved {
             note += " Your \(p.name) key is saved in Freefall, but this brain was started outside the app and uses its own environment (\(account))."
         }
@@ -294,16 +299,160 @@ public enum BrainLaunch {
         return "\(p.vendor):\(m.isEmpty ? p.defaultModel : m)"
     }
 
-    /// An absolute WebSocket endpoint from the app's Brain settings.
-    public static func sessionURL(_ value: String) -> URL? {
+    /// Where a brain URL points. Screen frames go to that machine.
+    public enum HostKind: Equatable, Sendable {
+        /// This Mac: 127.0.0.0/8, ::1, localhost.
+        case loopback
+        /// A private address on the local network, typed as an IP literal
+        /// (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10) or
+        /// an mDNS name ending in `.local`. Any other name could resolve
+        /// anywhere, so it counts as remote.
+        case lan
+        /// Anything else, including names that only look local.
+        case remote
+    }
+
+    public static func hostKind(_ rawHost: String) -> HostKind {
+        var host = rawHost.lowercased()
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.hasSuffix(".") { host = String(host.dropLast()) }
+        if host == "localhost" || host == "::1" || host == "0:0:0:0:0:0:0:1" { return .loopback }
+        if let o = ipv4Octets(host) {
+            switch (o[0], o[1]) {
+            case (127, _): return .loopback
+            case (10, _), (192, 168), (169, 254): return .lan
+            case (172, 16...31): return .lan
+            default: return .remote
+            }
+        }
+        if host.contains(":") {  // IPv6 literal (scope id allowed: fe80::1%en0)
+            let head = host.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            guard let first = UInt16(head.isEmpty ? "0" : head, radix: 16) else { return .remote }
+            if first & 0xFE00 == 0xFC00 || first & 0xFFC0 == 0xFE80 { return .lan }
+            return .remote
+        }
+        if host.hasSuffix(".local"), host.count > ".local".count,
+           host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }) { return .lan }
+        return .remote
+    }
+
+    /// Strict dotted-quad only: shorthand forms such as `127.1` or
+    /// `0x7f.0.0.1` are not read as addresses (they count as remote).
+    static func ipv4Octets(_ host: String) -> [Int]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var out: [Int] = []
+        for p in parts {
+            guard (1...3).contains(p.count), p.allSatisfy(\.isASCII), p.allSatisfy(\.isNumber),
+                  let n = Int(p), n <= 255, p.count == 1 || p.first != "0" else { return nil }
+            out.append(n)
+        }
+        return out
+    }
+
+    /// The outcome of checking a brain URL from Settings > Brain.
+    public enum URLCheck: Equatable, Sendable {
+        case ok(URL)
+        /// Not an absolute ws:// or wss:// URL with a host.
+        case invalid
+        /// Plain ws:// to a LAN address the user has not allowed yet.
+        case plainLANNotAllowed(host: String)
+        /// Plain ws:// to an address outside this Mac and the local network.
+        case plainRemote
+    }
+
+    /// Plain `ws` only to this Mac, or to the one LAN host the user allowed
+    /// in Settings > Brain (`allowedLANHost`, compared case-insensitively).
+    /// Everything else needs `wss`.
+    public static func checkSessionURL(_ value: String, allowedLANHost: String? = nil) -> URLCheck {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(), ["ws", "wss"].contains(scheme),
               let host = components.host, !host.isEmpty,
               components.fragment == nil,
-              components.port.map({ (1...65535).contains($0) }) ?? true
-        else { return nil }
-        return components.url
+              components.port.map({ (1...65535).contains($0) }) ?? true,
+              let url = components.url
+        else { return .invalid }
+        guard scheme == "ws" else { return .ok(url) }
+        switch hostKind(host) {
+        case .loopback:
+            return .ok(url)
+        case .lan:
+            let allowed = allowedLANHost.map { $0.lowercased() == host.lowercased() } ?? false
+            return allowed ? .ok(url) : .plainLANNotAllowed(host: host)
+        case .remote:
+            return .plainRemote
+        }
+    }
+
+    /// An absolute WebSocket endpoint from the app's Brain settings, or nil
+    /// when `checkSessionURL` refuses it.
+    public static func sessionURL(_ value: String, allowedLANHost: String? = nil) -> URL? {
+        if case .ok(let url) = checkSessionURL(value, allowedLANHost: allowedLANHost) { return url }
+        return nil
+    }
+
+    /// Plain words for a refused brain URL. Never repeats the URL.
+    public static func refusal(_ check: URLCheck) -> String? {
+        switch check {
+        case .ok: return nil
+        case .invalid: return "Enter a valid ws:// or wss:// address in Settings > Brain."
+        case .plainLANNotAllowed(let host):
+            return "Plain ws:// sends your screen unencrypted. To use the brain at \(host) on your network, "
+                + "allow it in Settings > Brain, or use wss://."
+        case .plainRemote:
+            return "Plain ws:// works only for this Mac or a local network address you allow. "
+                + "Use wss:// for a brain on another machine."
+        }
+    }
+
+    /// The URL as Freefall shows it: scheme, host, port and path only. User
+    /// name, password, query (where tokens and keys usually go) and fragment
+    /// are dropped.
+    public static func displayURL(_ url: URL) -> String {
+        guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "the brain" }
+        c.user = nil
+        c.password = nil
+        c.query = nil
+        c.fragment = nil
+        return c.string ?? "the brain"
+    }
+
+    /// A visible note when frames leave this Mac; nil for loopback.
+    public static func remoteNote(_ url: URL) -> String? {
+        guard let host = url.host else { return nil }
+        let place = url.port.map { "\(host):\($0)" } ?? host
+        switch hostKind(host) {
+        case .loopback:
+            return nil
+        case .lan:
+            return "Your screen frames go to another machine on your network (\(place))."
+        case .remote:
+            return "Your screen frames go to another machine (\(place))."
+        }
+    }
+
+    /// The parts of a brain URL that may hold a credential: user name,
+    /// password, every query value, the fragment.
+    public static func urlSecrets(_ url: URL) -> [String] {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
+        var out = [c.user, c.password, c.fragment].compactMap { $0 }
+        out += (c.queryItems ?? []).compactMap(\.value)
+        out += [c.percentEncodedUser, c.percentEncodedPassword].compactMap { $0 }
+        out += (c.percentEncodedQueryItems ?? []).compactMap(\.value)
+        return out.filter { !$0.isEmpty }
+    }
+
+    /// Text about a connection (a close reason, an error) with the brain URL
+    /// in its display form and every credential in it removed. Credential
+    /// values of 4 or more characters are replaced wherever they appear; the
+    /// usual token shapes go through `redact` as well.
+    public static func scrub(_ text: String, url: URL) -> String {
+        var t = text.replacingOccurrences(of: url.absoluteString, with: displayURL(url))
+        for s in Set(urlSecrets(url)).sorted(by: { $0.count > $1.count }) where s.count >= 4 {
+            t = t.replacingOccurrences(of: s, with: "[redacted]")
+        }
+        return redact(t, secrets: [])
     }
 
     /// Host and port when the brain URL points at this Mac (the only case the app starts a brain).

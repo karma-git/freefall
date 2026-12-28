@@ -9,9 +9,10 @@ import asyncio
 import json
 import socket
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
+from loopback_http import LoopbackHTTPServer
 
 from freefall import catalog
 from freefall.cli import main
@@ -94,7 +95,7 @@ class FakeServer:
             def log_message(self, *a):
                 pass
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
@@ -247,6 +248,9 @@ def test_run_dry_run_with_vercel_against_the_fake_gateway(offline, server, monke
     assert code == 0, out
     assert "dry-run" in out and "cmd 1.1  click 40 50" in out and "would post: mouse_move(40.5,50.5)" in out
     assert "result: done after 2 turn(s)" in out and "clicked Apply" in out
+    # The task store and the run log are the temporary ones (public #3181).
+    assert (tmp_path / "tasks.sqlite").is_file()
+    assert list((tmp_path / "runs").glob("*.jsonl"))
     assert len(server.requests) == 2 and KEY not in out
     assert offline == []
 
@@ -382,6 +386,8 @@ def test_models_command_lists_only_qualifying_models(offline, server, monkeypatc
     data = json.loads(capsys.readouterr().out)
     assert data["vendor"] == "vercel" and [m["id"] for m in data["models"]] == ["openai/gpt-6-luna", "xai/grok-vision"]
     assert all(m["vision"] and m["tools"] for m in data["models"]) and data["source"] == "network"
+    # Both lists came from the loopback server, not a cache from an earlier run.
+    assert [r["path"] for r in server.requests] == ["/api/v1/models", "/v1/models"]
 
 
 def test_committed_tested_list_is_valid():
@@ -523,11 +529,77 @@ def test_a_cloned_repo_config_cannot_set_reasoning_effort(tmp_path, monkeypatch,
     monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "none.toml", config.CWD_CONFIG])
     monkeypatch.chdir(repo)
     monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
-    (repo / "freefall.toml").write_text('reasoning_effort = "high"\nmax_turns = 7\n', encoding="utf-8")
+    (repo / "freefall.toml").write_text('reasoning_effort = "high"\nring_size = 7\n', encoding="utf-8")
     cfg = config.load_config()
-    assert cfg.reasoning_effort == "" and cfg.max_turns == 7
+    assert cfg.reasoning_effort == "" and cfg.ring_size == 7
     assert "reasoning_effort" in capsys.readouterr().err
     # The user's own config (or --config) and the real environment still set it.
     assert config.load_config(repo / "freefall.toml").reasoning_effort == "high"
     monkeypatch.setenv("FREEFALL_REASONING_EFFORT", "none")
     assert config.load_config().reasoning_effort == "none"
+
+
+@pytest.mark.parametrize("value", ["none", "minimal", "low", "medium", "high", "xhigh", " High ", ""])
+def test_reasoning_effort_accepts_the_known_values(tmp_path, monkeypatch, value):
+    import freefall.config as config
+
+    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text(f'reasoning_effort = "{value}"\n', encoding="utf-8")
+    assert config.load_config(p).reasoning_effort == value.strip().lower()
+
+
+OPENAI_PROVIDERS = [
+    'provider = "openai:gpt-6-luna"\n',
+    'provider = "openai-compatible:gpt-6-luna"\n[base_urls]\n"openai-compatible" = "https://api.openai.com/v1"\n',
+]
+
+
+@pytest.mark.parametrize("provider", OPENAI_PROVIDERS, ids=["openai", "compatible-at-openai"])
+@pytest.mark.parametrize("value", ["hihg", "max", "off", "false", "0", "very high"])
+def test_reasoning_effort_rejects_unknown_values_for_openai_at_load(tmp_path, monkeypatch, value, provider):
+    import freefall.config as config
+
+    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text(f'reasoning_effort = "{value}"\n{provider}', encoding="utf-8")
+    with pytest.raises(config.ConfigError, match="is not one of OpenAI's values"):
+        config.load_config(p)
+    # The environment is checked the same way.
+    p.write_text(provider, encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATHS", [p])
+    monkeypatch.setenv("FREEFALL_REASONING_EFFORT", value)
+    with pytest.raises(config.ConfigError, match="FREEFALL_REASONING_EFFORT"):
+        config.load_config()
+
+
+def test_reasoning_effort_override_is_checked_too(monkeypatch, tmp_path):
+    import freefall.config as config
+
+    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text(OPENAI_PROVIDERS[0], encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATHS", [p])
+    with pytest.raises(config.ConfigError):
+        config.load_config(overrides={"reasoning_effort": "turbo"})
+    assert config.load_config(overrides={"reasoning_effort": "LOW"}).reasoning_effort == "low"
+
+
+def test_another_servers_own_reasoning_effort_is_sent_with_a_warning(tmp_path, monkeypatch, capsys):
+    # Groq documents reasoning_effort "default" for Qwen 3: not one of
+    # OpenAI's values, but that server takes it. Warn, never refuse.
+    import freefall.config as config
+
+    monkeypatch.delenv("FREEFALL_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text(
+        'reasoning_effort = "default"\nprovider = "openai-compatible:qwen/qwen3-32b"\n'
+        '[base_urls]\n"openai-compatible" = "https://api.groq.com/openai/v1"\n',
+        encoding="utf-8",
+    )
+    cfg = config.load_config(p)
+    assert cfg.reasoning_effort == "default"
+    assert "not one of OpenAI's values" in capsys.readouterr().err
+    body = get_provider(cfg.provider, cfg).payload([Message("user", "hi")], [], 10)
+    assert body["reasoning_effort"] == "default"

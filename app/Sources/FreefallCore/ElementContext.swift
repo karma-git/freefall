@@ -72,6 +72,14 @@ public enum ElementContext {
         role == "AXSecureTextField" || subrole == "AXSecureTextField"
     }
 
+    /// A password field's row as it may leave this Mac: role, frame, table
+    /// number, enabled and layer only. No title, label, placeholder, id,
+    /// value, help, ancestor or dialog text, whatever the reader filled in.
+    public static func textFree(_ info: AXElementInfo) -> AXElementInfo {
+        AXElementInfo(role: "AXSecureTextField", x: info.x, y: info.y, w: info.w, h: info.h, n: info.n,
+                      enabled: info.enabled, layer: info.layer)
+    }
+
     /// A dialog's title and the text in it (static texts, a bounded walk,
     /// never under a password field), for the gate: "Delete “Report 12”?
     /// This cannot be undone."

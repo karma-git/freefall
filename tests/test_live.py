@@ -21,7 +21,7 @@ from freefall.live.gemini import GeminiLiveBackend, usage_from
 from freefall.live.openai import OpenAIRealtimeBackend
 from freefall.live.openai import usage_from as oa_usage
 from freefall.live.qwen import QwenOmniBackend
-from freefall.server.session import Session
+from freefall.server.session import HEADER, Session
 from freefall.types import Frame
 
 FIXTURE = [
@@ -743,6 +743,87 @@ def test_frame_pacing_fast_when_speaking_slow_when_idle():
     assert idle == 3.0 and talking == 1.0
 
 
+def test_live_warns_once_per_audio_backlog_and_keeps_listening():
+    async def run():
+        s, _ = local_session()
+        s.ws = AsyncMock()
+        await s.live_start()
+        agent = s.live
+        sent = []
+        entered, release, drained = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def stalled_send(pcm, rate):
+            assert rate == 24000
+            if pcm == b"\x01\x00":
+                entered.set()
+                await release.wait()
+                release.clear()
+            sent.append(pcm)
+            if agent.audio_q.empty():
+                drained.set()
+
+        agent.backend.send_audio = stalled_send
+
+        def errors():
+            frames = (json.loads(c.args[0]) for c in s.ws.send.await_args_list)
+            return [e["data"] for e in frames if e["type"] == "error"]
+
+        seq = 0
+
+        async def send(sample):
+            nonlocal seq
+            seq += 1
+            await s.receive(HEADER.pack(2, 0.0, seq) + bytes([sample, 0]))
+
+        try:
+            for burst in range(2):
+                drained.clear()
+                entered.clear()
+                await send(1)
+                await asyncio.wait_for(entered.wait(), 2)
+                await send(1)  # stall again as soon as one queue slot opens
+                for _ in range(agent.audio_q.maxsize - 1):
+                    await send(2)
+                assert len(errors()) == burst
+                await send(3)
+                await send(3)
+                assert len(errors()) == burst + 1
+                assert errors()[-1] == {"code": "audio", "message": "Live lost audio. Check before retrying."}
+                entered.clear()
+                release.set()
+                await asyncio.wait_for(entered.wait(), 2)
+                await send(2)  # fills that one slot
+                await send(3)
+                assert len(errors()) == burst + 1
+                assert s.live is agent and not s.audio
+                release.set()
+                await asyncio.wait_for(drained.wait(), 2)
+            assert sent == ([b"\x01\x00"] * 2 + [b"\x02\x00"] * agent.audio_q.maxsize) * 2
+            assert agent.summary()["errors"] == ["Live audio queue full. Dropped 6 chunks."]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+def test_live_summary_counts_lost_audio_without_a_client():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        agent = s.live
+        try:
+            for seq in range(agent.audio_q.maxsize):
+                s.media(HEADER.pack(2, 0.0, seq) + b"\x01\x00")
+            s.media(HEADER.pack(2, 0.0, 1000))  # no samples to lose
+            assert agent.summary()["errors"] == []
+            s.media(HEADER.pack(2, 0.0, 1001) + b"\x02\x00")
+            assert agent.summary()["errors"] == ["Live audio queue full. Dropped 1 chunk."]
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
 def test_live_protocol_events_route_audio_and_stop():
     class WS:
         def __init__(self):
@@ -1130,7 +1211,20 @@ def live_confirm_session(monkeypatch):
     from freefall.safety.gate import SafetyGate, Verdict
     from freefall.server import dispatch
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, screen=(), blind=""):
+    async def risky(
+        self,
+        cmd,
+        frame=None,
+        context="",
+        under="",
+        targets=(),
+        held=(),
+        app=None,
+        screen=(),
+        blind="",
+        focus=(),
+        request=None,
+    ):
         return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)

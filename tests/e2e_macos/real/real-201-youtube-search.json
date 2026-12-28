@@ -1,0 +1,57 @@
+{
+  "id": "real-201-youtube-search",
+  "goal": "search YouTube for how to tie a tie",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.youtube.com/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 5
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "youtube.com/results",
+        "search_query=",
+        "tie"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/results?search_query=how+to+tie+a+tie"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "tie",
+      "role": "AXTextField"
+    }
+  ]
+}

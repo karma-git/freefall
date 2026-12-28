@@ -1,0 +1,73 @@
+{
+  "id": "real-075-bloc-notes-calculatrice",
+  "goal": "Ouvre le Bloc-notes et la Calculatrice",
+  "app": "Notepad",
+  "tags": [
+    "notepad",
+    "real",
+    "french",
+    "open-app",
+    "compound"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the request list for v0.4.0: \"open X and Y\" on Windows, in French",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Notepad"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notepad"
+      }
+    },
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "le Bloc-notes",
+      "check": {
+        "window_open": {
+          "app": "Notepad"
+        }
+      },
+      "named_by": [
+        "bloc-notes",
+        "notepad"
+      ]
+    },
+    {
+      "name": "la Calculatrice",
+      "check": {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      "named_by": [
+        "calculatrice",
+        "calculator"
+      ]
+    }
+  ]
+}

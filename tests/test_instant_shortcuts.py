@@ -137,7 +137,20 @@ def test_a_denied_shortcut_posts_nothing(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     NoNetwork(monkeypatch)
 
-    async def deny(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, screen=(), blind=""):
+    async def deny(
+        self,
+        cmd,
+        frame=None,
+        context="",
+        under="",
+        targets=(),
+        held=(),
+        app=None,
+        screen=(),
+        blind="",
+        focus=(),
+        request=None,
+    ):
         return Verdict("deny", "test: denied", 1.0)
 
     monkeypatch.setattr(SafetyGate, "assess", deny)

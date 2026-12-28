@@ -1,0 +1,77 @@
+{
+  "id": "real-008-close-tab",
+  "goal": "close this tab",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "shortcut"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      },
+      {
+        "browser_new_tab": {
+          "app": "Safari",
+          "url": "http://127.0.0.1:8080/news.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "tab_count": {
+          "app": "Safari",
+          "count": 1
+        }
+      },
+      {
+        "not": {
+          "tab_url": {
+            "app": "Safari",
+            "contains": "news.html"
+          }
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "browser_close_tab": {
+        "app": "Safari"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

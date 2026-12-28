@@ -193,7 +193,7 @@ def test_stream_error_text_shapes():
 
 
 def cu() -> GeminiComputerUseProvider:
-    return GeminiComputerUseProvider(model="gemini-4-neon", api_key=KEY, base_url=BASE)
+    return GeminiComputerUseProvider(model="gemini-4-carbon", api_key=KEY, base_url=BASE)
 
 
 def test_computer_use_blocked_reply_yields_nothing():

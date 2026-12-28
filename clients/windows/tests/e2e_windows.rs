@@ -1031,3 +1031,135 @@ fn background_typing_delivers_to_unfocused_child_controls_and_catches_drops() {
     assert!(err.starts_with("type_not_delivered: "), "{err}");
     assert!(!err.contains("456"), "error must not leak typed text: {err}");
 }
+
+#[test]
+fn rows_scrolled_out_of_view_are_not_read() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, GetMessageW, LB_ADDSTRING, LB_GETTOPINDEX, LB_SETTOPINDEX, MSG,
+        SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_BORDER, WS_CHILD, WS_POPUP, WS_VISIBLE, WS_VSCROLL,
+    };
+    use windows::core::{HSTRING, PCWSTR, w};
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    // A window of this process: an "Above" button, a short list whose rows
+    // scrolled out above it sit over that button, a long list (more rows
+    // than the read's node budget), and an "After" button after both. Both
+    // lists are scrolled to their end. On a UI thread of their own.
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        // SAFETY: plain Win32 windows of this thread, and its message loop.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Freefall offscreen e2e"),
+                WS_POPUP | WS_BORDER | WS_VISIBLE,
+                140,
+                140,
+                640,
+                420,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("window");
+            let child = |class: PCWSTR, text: PCWSTR, x, y, style: WINDOW_STYLE| {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    class,
+                    text,
+                    WS_CHILD | WS_VISIBLE | style,
+                    x,
+                    y,
+                    200,
+                    if style.contains(WS_VSCROLL) { 120 } else { 32 },
+                    Some(window),
+                    None,
+                    None,
+                    None,
+                )
+                .expect("child")
+            };
+            child(w!("BUTTON"), w!("Above"), 20, 20, WINDOW_STYLE(0));
+            let short = child(w!("LISTBOX"), w!("Short"), 20, 160, WS_VSCROLL | WS_BORDER);
+            let long = child(w!("LISTBOX"), w!("Long"), 260, 160, WS_VSCROLL | WS_BORDER);
+            child(w!("BUTTON"), w!("After"), 20, 330, WINDOW_STYLE(0));
+            // Unsorted (no LBS_SORT): row i is "{name} {i}". Returns the top row once scrolled to the end.
+            let fill = |list, name: &str, rows: usize| {
+                for i in 0..rows {
+                    let text = HSTRING::from(format!("{name} {i}"));
+                    SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(text.as_ptr() as isize)));
+                }
+                SendMessageW(list, LB_SETTOPINDEX, Some(WPARAM(rows - 1)), None);
+                SendMessageW(list, LB_GETTOPINDEX, None, None).0 as usize
+            };
+            let tops = (fill(short, "Short", 40), fill(long, "Long", 4000));
+            tx.send(tops).unwrap();
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let (short_top, long_top) = rx.recv_timeout(Duration::from_secs(30)).expect("the window is up");
+    let pid = std::process::id();
+    let target = TargetBinding {
+        pid,
+        start_time: win::probe::start_time(pid).unwrap(),
+    };
+    let mut b = win::backends(Some(target), true).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    // Nodes in view only: the rows scrolled out stay in the tree, marked
+    // offscreen, for the gate's names, and do not count against the bound
+    // for what is in view.
+    fn count(n: &AxNode) -> usize {
+        usize::from(!n.offscreen) + n.children.iter().map(count).sum::<usize>()
+    }
+    // Read as the client does each frame, until "After" is listed.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (table, nodes) = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+            let frame = [plan.region[2].round() as u32, plan.region[3].round() as u32];
+            let tree = b.ax.tree(target, plan.region, frame).unwrap();
+            let (table, _) = privacy::element_table(&tree, target, frame);
+            let after = table.iter().any(|e| e.title.as_deref() == Some("After"));
+            if after || Instant::now() > deadline {
+                break (table, tree.iter().map(count).sum::<usize>());
+            }
+        }
+        assert!(Instant::now() < deadline, "no window of this process to read");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let titles: Vec<_> = table.iter().filter_map(|e| e.title.as_deref()).collect();
+    // Evidence for the log: how much was read, and what is listed.
+    eprintln!("offscreen e2e: tops Short {short_top} Long {long_top}; {nodes} nodes in view; table {titles:?}");
+    assert!(
+        short_top > 0 && long_top > 3000,
+        "both lists scrolled: {short_top} {long_top}"
+    );
+    let row = |name: &str, t: &str| t.strip_prefix(name).and_then(|i| i.trim().parse::<usize>().ok());
+    for title in ["Above", "After", "Short 39", "Long 3999"] {
+        assert!(titles.contains(&title), "{title} is on screen and listed: {titles:?}");
+    }
+    let hidden: Vec<_> = titles
+        .iter()
+        .filter(|t| row("Short", t).is_some_and(|i| i < short_top) || row("Long", t).is_some_and(|i| i < long_top))
+        .collect();
+    assert!(
+        hidden.is_empty(),
+        "rows scrolled out above their list are not listed: {hidden:?}"
+    );
+    assert!(
+        nodes < 3000,
+        "the scrolled-out rows used none of the read: {nodes} nodes in view"
+    );
+}

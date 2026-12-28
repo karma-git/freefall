@@ -330,8 +330,8 @@ class ScriptFront(FakeFront):
 
 def ask_with_mouse(front, outcome):
     """A click is pending, a dialog D is in front, a type line asks to adopt
-    it. While the ask is open the user clicks the terminal (mouse input, a
-    takeover), then answers `outcome`: "no", "timeout" (no answer: False),
+    it. While the ask is open the user clicks the terminal, then clicks again
+    (mouse input, a takeover), then answers `outcome`: "no", "timeout" (no answer: False),
     "raise" (Ctrl+C or EOF surfacing as an exception) or "yes"."""
     brain, sink, ks, sent_front = pending_click(front, True)
     front.front = OTHER
@@ -339,6 +339,9 @@ def ask_with_mouse(front, outcome):
     async def confirm(cmd, verdict):
         sink.prompts.append((cmd.raw, verdict.reason))
         front.front = TERMINAL
+        brain.interrupt("user mouse_down")
+        # #2997: the click that brought the terminal forward is the answer;
+        # a second click is the takeover these tests are about.
         brain.interrupt("user mouse_down")
         if outcome == "timeout":
             await asyncio.sleep(0)

@@ -9,6 +9,7 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -140,6 +141,101 @@ def test_install_reuses_a_verified_copy(files, tmp_path):
     seen = []
     local_speech.install(SPEC, copies=[other], http=web(files, seen))
     assert local_speech.installed(SPEC) and [u.rsplit("/", 1)[-1] for u in seen] == ["vocab.txt"]
+
+
+def no_client(*_, **__):
+    raise AssertionError("an HTTP client was built for a local install")
+
+
+def test_a_local_install_builds_no_client_even_when_the_ca_file_is_missing(files, tmp_path, monkeypatch):
+    # Public report: SSL_CERT_FILE named a missing file and an install from
+    # local copies alone raised FileNotFoundError before reading any copy.
+    other = tmp_path / "other"
+    (other / "tiny/onnx").mkdir(parents=True)
+    (other / "tiny/onnx/a.onnx").write_bytes(files["a.onnx"])
+    (other / "tiny/vocab.txt").write_bytes(files["vocab.txt"])
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+    monkeypatch.setattr(httpx.Client, "__init__", no_client)
+    monkeypatch.setattr(httpx.Client, "send", no_client)
+    local_speech.install(SPEC, copies=[other])
+    assert local_speech.installed(SPEC)
+    # Installed files count as local copies too: a second install reads nothing.
+    local_speech.install(SPEC, copies=[])
+    assert local_speech.installed(SPEC)
+
+
+@pytest.mark.parametrize("var", ["SSL_CERT_FILE", "SSL_CERT_DIR"])
+def test_a_download_with_a_missing_ca_path_names_the_variable_and_the_path(files, tmp_path, monkeypatch, var):
+    missing = tmp_path / "missing.pem"
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    monkeypatch.setenv(var, str(missing))
+    monkeypatch.setattr(httpx.Client, "send", no_client)
+    with pytest.raises(local_speech.LocalSpeechError) as err:
+        local_speech.install(SPEC, copies=[])
+    message = str(err.value)
+    assert var in message and str(missing) in message and "\n" not in message
+    assert not local_speech.installed(SPEC) and not list(local_speech.model_dir(SPEC).glob("*.part"))
+
+
+def test_a_ca_file_that_is_not_certificates_gives_a_plain_message(files, tmp_path, monkeypatch):
+    bad = tmp_path / "bad.pem"
+    bad.write_text("not a certificate")
+    monkeypatch.setenv("SSL_CERT_FILE", str(bad))
+    monkeypatch.setattr(httpx.Client, "send", no_client)
+    with pytest.raises(local_speech.LocalSpeechError, match="CA certificates.*SSL_CERT_FILE"):
+        local_speech.install(SPEC, copies=[])
+
+
+def test_a_one_shot_list_of_copies_serves_every_file(files, monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    (other / "tiny/onnx").mkdir(parents=True)
+    (other / "tiny/onnx/a.onnx").write_bytes(files["a.onnx"])
+    (other / "tiny/vocab.txt").write_bytes(files["vocab.txt"])
+    monkeypatch.setattr(httpx, "Client", no_client)
+    folder = local_speech.install(SPEC, copies=iter([other]))
+    assert all((folder / name).read_bytes() == data for name, data in files.items())
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("private path"), ValueError("private proxy")])
+def test_download_setup_error_reaches_the_speech_model_command(files, monkeypatch, capsys, error):
+    def broken_client(**kwargs):
+        raise error
+
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    monkeypatch.setattr(local_speech, "python_supported", lambda: True)
+    monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(httpx, "Client", broken_client)
+    monkeypatch.setattr("signal.signal", lambda *_: None)
+    assert main(["speech-model", "install", SPEC]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("error ") and "download" in out.lower()
+    assert "private" not in out and "ready" not in out
+    assert not local_speech.installed(SPEC)
+
+
+def test_download_client_is_shared_and_only_closed_by_its_owner(files, monkeypatch):
+    seen = []
+    client = web(files, seen)
+    create = Mock(return_value=client)
+    with web(files) as supplied:
+        monkeypatch.setattr(httpx, "Client", create)
+        local_speech.install(SPEC)
+        assert len(seen) == len(files) and client.is_closed
+        local_speech.remove(SPEC)
+        local_speech.install(SPEC, http=supplied)
+        assert not supplied.is_closed
+    create.assert_called_once()
+
+
+def test_install_closes_its_download_client_on_failure(files, monkeypatch):
+    client = web({})
+    monkeypatch.setattr(httpx, "Client", Mock(return_value=client))
+    with pytest.raises(local_speech.LocalSpeechError):
+        local_speech.install(SPEC)
+    assert client.is_closed
+    assert not local_speech.installed(SPEC)
 
 
 def test_speech_model_command(files, monkeypatch, capsys):

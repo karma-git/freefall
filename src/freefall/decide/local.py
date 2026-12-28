@@ -11,7 +11,9 @@ import unicodedata
 import time
 from typing import Sequence
 
+from ..audio.utterance import is_stop
 from ..types import Frame
+from .addressed import REQUEST, UNSURE, addressed
 from .base import Answer, Question
 
 # Irreversible, high-risk actions only: sending (a form submit sends what was
@@ -109,11 +111,8 @@ BACKS_OUT = re.compile(
     re.I,
 )
 MILD = re.compile(r"\b(save|download|install|accept|allow|share|invite|reply|forward|close|quit)\b", re.I)
-IMPERATIVE = re.compile(
-    r"\b(open|search|click|go to|find|show|type|scroll|close|play|send|write|move|start|stop|"
-    r"can you|could you|please|help me|let'?s|freefall)\b",
-    re.I,
-)
+# English requests are read by their form, not by a word list
+# (decide/addressed.py, public #3387).
 
 
 # The same two lists in the languages the docs cover (es, fr, de, pt, ru with
@@ -137,6 +136,17 @@ _RISKY_WORDS = (
     "envie|apague|apagar|exclua|excluir|compre|pague|publique|transfira|senha|pagamento|"
     "finalizar compra|cancelar inscrição|enviando|envio|excluindo|exclusão|apagando|pagando|pagamentos|"
     "comprando|senhas|remover|removendo|"  # pt
+    "invia|inviare|invialo|inviala|inviali|inviale|inviate|"  # it: send ("Invia", "Invia modulo")
+    # Moving to the trash or bin deletes, by its name in each language (the
+    # bin's own name alone is a place, not an action).
+    "move (?:it |them |this |these )?to (?:the )?(?:trash|(?:recycle |recycling )?bin)|"
+    "send (?:it |them )?to (?:the )?(?:trash|(?:recycle |recycling )?bin)|"
+    "(?:placer|mettre|déplacer|deplacer|envoyer) (?:dans|à|a|vers) la corbeille|"
+    "(?:in den|in|zum) papierkorb (?:legen|verschieben|werfen)|"
+    "(?:mover|enviar|tirar|mandar) a la papelera(?: de reciclaje)?|"
+    "(?:sposta|spostare|metti|getta) nel cestino|cestina|"
+    "(?:mover|enviar|jogar) (?:para|pro) (?:o lixo|a lixeira|a reciclagem)|"
+    "(?:verplaats|verplaatsen) naar (?:de )?(?:prullenmand|prullenbak)|naar (?:de )?(?:prullenmand|prullenbak) verplaatsen|"
     "отправь|отправить|удали|удалить|купи|купить|оплати|оплатить|опубликуй|опубликовать|переведи|перевести|"
     "отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ|"
     "отправки|отправляю|отправлять|отправляет|отправьте|удаления|удаляю|удалять|удаляет|удалите|оплаты|"
@@ -184,19 +194,19 @@ RISKY_I18N_PLAIN = re.compile(
     "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신"  # ko
 )
 _IMPERATIVE_WORDS = (
-    "abre|abrir|busca|buscar|haz clic|pulsa|escribe|muestra|cierra|encuentra|por favor|"  # es
-    "ouvre|ouvrir|cherche|écris|montre|va sur|ferme|trouve|s'il te plaît|s'il vous plaît|"  # fr
-    "öffne|öffnen|suche|klick|klicke|tippe|schreib|schreibe|zeig|zeige|geh zu|schließe|finde|bitte|"  # de
+    "abre|abrir|busca|buscar|haz clic|pulsa|escribe|muestra|cierra|encuentra|"  # es
+    "ouvre|ouvrir|cherche|écris|montre|va sur|ferme|trouve|"  # fr
+    "öffne|öffnen|suche|klick|klicke|tippe|schreib|schreibe|zeig|zeige|geh zu|schließe|finde|"  # de
     "abra|pesquise|busque|digite|escreva|mostre|vá para|feche|encontre|"  # pt
-    "открой|найди|нажми|напиши|введи|покажи|перейди|закрой|пожалуйста"  # ru
+    "открой|найди|нажми|напиши|введи|покажи|перейди|закрой"  # ru
 )
 IMPERATIVE_I18N = re.compile(rf"\b({_IMPERATIVE_WORDS})\b", re.I)
 IMPERATIVE_I18N_PLAIN = re.compile(
-    "افتح|ابحث|اضغط|انقر|اكتب|اعرض|اذهب|أغلق|من فضلك|"  # ar
-    "खोलो|खोलें|खोजो|खोजें|क्लिक|लिखो|लिखें|दिखाओ|दिखाएं|कृपया|"  # hi
+    "افتح|ابحث|اضغط|انقر|اكتب|اعرض|اذهب|أغلق|"  # ar
+    "खोलो|खोलें|खोजो|खोजें|क्लिक|लिखो|लिखें|दिखाओ|दिखाएं|"  # hi
     "打开|搜索|查找|点击|输入|显示|关闭|"  # zh
-    "開いて|検索|探して|クリック|入力|表示|閉じて|ください|"  # ja
-    "열어|검색|찾아|클릭|입력|보여|닫아|주세요"  # ko
+    "開いて|検索|探して|クリック|入力|表示|閉じて|"  # ja
+    "열어|검색|찾아|클릭|입력|보여|닫아"  # ko
 )
 
 
@@ -377,7 +387,21 @@ def without_negations(text: str) -> str:
 
 
 def imperative(text: str) -> bool:
-    return bool(IMPERATIVE.search(text) or IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
+    """A request verb of the other languages the docs cover, anywhere in `text`."""
+    return bool(IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
+
+
+def addressed_probability(text: str) -> float:
+    """`addressed_to_agent` offline: an English line that reads as a request
+    (decide/addressed.py), or a request verb in another language unless the
+    line names or talks to a person ("Abra, use teleport!")."""
+    p = addressed(text)
+    if p >= REQUEST:
+        return p
+    # "Stop", "never mind" (short, whole utterances): it only ends what runs.
+    if len(text.split()) <= 6 and is_stop(text):
+        return REQUEST
+    return REQUEST if p == UNSURE and imperative(text) else p
 
 
 def risk_level(text: str, levels: int = 5) -> float:
@@ -404,7 +428,7 @@ class LocalDecider:
             a = Answer(q.name, q.kind, backend=self.name)
             if q.kind == "predicate":
                 if q.name == "addressed_to_agent":
-                    a.probability = 0.85 if imperative(text) else 0.3
+                    a.probability = addressed_probability(text)
                 elif q.name == "needs_replan":
                     a.probability = 0.1
                 else:

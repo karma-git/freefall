@@ -446,7 +446,12 @@ def test_return_in_a_note_asks_when_the_app_is_not_a_known_editor(monkeypatch, s
     ran, asked = run(
         monkeypatch, [NOTE], NOTES_SCRIPT, task="List milk and eggs", decider="fake", risk=0.1, states=states
     )
-    assert asked == [(2, "press return (the focused element is textarea, where Return may send)")]
+    # notes-then-unknown: the report after the change is held back as maybe
+    # read in Notes (test_stale_app_focus), so the same line asks as unknown.
+    reasons = ["press return (the focused element is textarea, where Return may send)"]
+    if states[-1].get("frontmost_bundle") != states[0].get("frontmost_bundle"):
+        reasons.append("press return (the focused element is unknown)")
+    assert len(asked) == 1 and asked[0][0] == 2 and asked[0][1] in reasons, asked
     assert "press return" not in ran
 
 

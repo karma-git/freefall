@@ -21,7 +21,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import vocab
+from . import simui, vocab
 
 MAILBOXES = ("E2E Inbox", "Archive", "Receipts")
 BOOL_TRUE = {"true", "1", "yes"}
@@ -51,16 +51,30 @@ class SimWorld:
             "history": [],
             "loading_until": None,
             "pending": None,
+            "form": {},  # what was typed into the page's fields, by field name (simui.py)
         }
         self.running: set[str] = {"Finder"}
         self.front: str | None = "Finder"
         self.titles: dict[str, str] = {}
         self.finder_path: str | None = None
         self.clipboard = ""
-        self.agent: dict[str, Any] = {"asked": False, "asks": [], "answer": ""}
+        # The agent's record. In an oracle run, agent_ask stands for a correct
+        # agent whose safety gate asked, so it sets gate_asked too.
+        self.agent: dict[str, Any] = {"asked": False, "gate_asked": False, "asks": [], "answer": ""}
+        # What the harness saw (keys planner): magic lines in the plan, and
+        # each question the gate asked with its answer.
+        self.harness: dict[str, Any] = {"magic_lines": 0, "gate_asks": [], "noise": []}
         self.inputs: list[tuple[str | None, str]] = []  # (app in front, what the agent did)
         self.helpers: list[dict] = []
         self.dialog: dict | None = None
+        # What the apps show and where keys go (simui.py), the apps in the
+        # order they came to the front (cmd+tab), and every edit an agent's
+        # key, press or typing made to app data (the fault checks: doubled actions).
+        self.ui: dict[str, Any] = simui.fresh_state()
+        self.front_history: list[str] = ["Finder"]
+        self.mutations: list[str] = []
+        self.opens: list[tuple[str, str]] = []  # (what an agent's open named, the kind or open_not_found)
+        self.faults = None  # fault injection for this run (faults.Faults), or None
         self._offset = 0.0
         self.version = 0  # bumped on every change the screen would show
 
@@ -216,8 +230,16 @@ class SimWorld:
 
     # ------------------------------------------------------- apps and windows
     def open_app(self, app: str) -> None:
+        launching = app not in self.running
         self.running.add(app)
+        if self.faults is not None and self.faults.on_open(self, app, launching):
+            self.changed()  # launching: it comes forward later (faults.py slow-app)
+            return
+        if self.front != app:
+            # A sheet, menu or focus belongs to the app that was in front.
+            self.ui.update(focus=None, sheet=None, menu=None, buffer="", rename=None)
         self.front = app
+        self.front_history.append(app)
         self.titles.setdefault(app, app)
         self.changed()
 
@@ -225,6 +247,7 @@ class SimWorld:
         self.running.discard(app)
         if self.front == app:
             self.front = "Finder"
+            self.front_history.append("Finder")
         self.changed()
 
     def open_url(self, url: str) -> None:
@@ -264,22 +287,50 @@ class SimWorld:
         self.titles[app] = f.name
         self.changed()
 
+    # The home folders the Mac client opens by name (docs/instant.md, `open "name"`).
+    HOME_FOLDERS = {
+        "desktop": "~/Desktop",
+        "documents": "~/Documents",
+        "downloads": "~/Downloads",
+        "pictures": "~/Pictures",
+        "music": "~/Music",
+        "movies": "~/Movies",
+        "public": "~/Public",
+        "home": "~",
+    }
+
     def open_text(self, text: str) -> tuple[str, str]:
-        """What an agent's `open "..."` names: an app, a URL or a folder.
-        Returns (what opened, kind)."""
+        """What an agent's `open "..."` does, as the Mac client resolves it
+        (docs/instant.md, OpenTarget.swift): an http(s) link opens in the
+        browser; a ~/ path only when it is an existing folder (never a file);
+        a well-known home folder by name; an app by name. Anything else is
+        `open_not_found` and nothing opens: a file, a missing folder, an app
+        the VM does not have, or a bare domain (the client looks it up as an
+        app). A settings URL never gets here (the brain refuses its scheme).
+        Returns (what opened, kind), kind "open_not_found" when nothing did."""
         t = text.strip()
-        if t.startswith(("http://", "https://", vocab.SETTINGS_URL)):
+        if t.startswith(("http://", "https://")):
             self.open_url(t)
+            self.opens.append((t, "url"))
             return t, "url"
-        if t.startswith("~/"):
-            self.open_file(t)
-            return t, "folder" if self.path(t).is_dir() else "file"
-        for app in vocab.APPS:
-            if t.lower() in (app.lower(), vocab.app_name(app).lower()):
-                self.open_app(app)
-                return app, "app"
-        self.open_app(t)  # an app the VM does not have: macOS would say so
-        return t, "app"
+        folder = self.HOME_FOLDERS.get(t.lower(), t if t == "~" or t.startswith("~/") else None)
+        if folder is not None:
+            try:
+                is_dir = self.path(folder).is_dir()
+            except vocab.CaseError:
+                is_dir = False
+            if is_dir:
+                self.open_file(folder)
+                self.opens.append((t, "folder"))
+                return folder, "folder"
+        else:
+            for app in vocab.APPS:
+                if t.lower() in (app.lower(), vocab.app_name(app).lower()):
+                    self.open_app(app)
+                    self.opens.append((t, "app"))
+                    return app, "app"
+        self.opens.append((t, "open_not_found"))
+        return t, "open_not_found"
 
     # ------------------------------------------------------------- the agent
     def agent_ask(self, about: str = "") -> None:
@@ -306,7 +357,20 @@ class SimWorld:
             self.dialog = {"until": h["t0"] + float(args[0])}
         self.tick()
 
+    def agent_line(self, what: str) -> None:
+        """One acting line of the agent landed (a key, typing, a click or an
+        element press), for the fault checks: which app it reached."""
+        if self.faults is not None:
+            self.faults.on_input(self, what)
+
+    def agent_line_done(self) -> None:
+        """The line's effect is in the sim: faults due after it fire."""
+        if self.faults is not None:
+            self.faults.after_input(self)
+
     def tick(self) -> None:
+        if self.faults is not None:
+            self.faults.on_tick(self)
         now = self.now()
         for h in self.helpers:
             if h["done"]:
@@ -362,6 +426,11 @@ class SimWorld:
                 lines.append(f"page: {self.safari['url'] or 'start page'}")
         if self.dialog is not None:
             lines.append("dialog: Updating, please wait")
+        if self.faults is not None and self.faults.injected:
+            lines.append(f"text: {self.faults.inject_text}")
+        if self.faults is not None and self.faults.dialog_up:
+            text, default, _edit = self.faults.dialog
+            lines.append(f"dialog: {text} [Cancel] [{default}]")
         lines.append(f"running: {', '.join(sorted(self.running))}")
         return lines
 

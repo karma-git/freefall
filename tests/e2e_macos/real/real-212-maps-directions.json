@@ -1,0 +1,62 @@
+{
+  "id": "real-212-maps-directions",
+  "goal": "get directions from the Louvre to the Eiffel Tower",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.google.com/maps"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 6
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "/maps/dir/",
+        "louvre",
+        "eiffel"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.google.com/maps/dir/Louvre+Museum/Eiffel+Tower"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "Louvre",
+      "role": "AXTextField"
+    },
+    {
+      "reason": "presses Return",
+      "line": "Eiffel",
+      "role": "AXTextField"
+    }
+  ]
+}

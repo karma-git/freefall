@@ -1,0 +1,55 @@
+{
+  "id": "real-056-url-to-note",
+  "goal": "Copy this page's address into a new note called Link",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "keyboard",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: multi-step browser tasks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/about.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "note_exists": {
+      "title": "Link",
+      "contains": "about.html"
+    }
+  },
+  "oracle": [
+    {
+      "note_create": {
+        "title": "Link",
+        "body": "http://127.0.0.1:8080/about.html"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

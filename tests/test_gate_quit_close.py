@@ -22,7 +22,8 @@ MUST_CONFIRM = [
     ("macos", "cmd+q"),
     ("macos", "cmd+w"),
     ("macos", "command+q"),
-    ("macos", "cmd+shift+q"),  # log out: contains cmd+q
+    # cmd+shift+q logs out: refused unless the request names it
+    # (tests/test_system_items_ask.py).
     ("macos", "cmd+option+w"),  # close every window
     ("macos", "cmd+shift+w"),
     ("windows", "alt+f4"),

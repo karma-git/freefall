@@ -1,0 +1,4 @@
+move 640 360
+click 640 360
+type "hello from Freefall"
+done "filled the message field"

@@ -6,6 +6,10 @@ __pycache__/
 !.env.example
 *.log
 runs/
+# Kept: the recorded real-model run of the macOS suite (scripts/e2e_suite.py --results).
+!/runs/
+/runs/*
+!/runs/macos-real/
 .scratch/
 .tools/
 clients/windows/packaging/out/

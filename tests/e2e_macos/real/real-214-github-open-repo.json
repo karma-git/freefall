@@ -1,0 +1,55 @@
+{
+  "id": "real-214-github-open-repo",
+  "goal": "open the python/cpython repository on GitHub",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://github.com/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 4
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "github.com/python/cpython"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://github.com/python/cpython"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "cpython",
+      "role": "AXTextField"
+    }
+  ]
+}

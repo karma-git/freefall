@@ -1,0 +1,1951 @@
+{
+ "_source": "a Drive bench run of the whole-screen tables; rows rebuilt from the prompt lines (centres exact, sizes estimated)",
+ "frame": [
+  1280,
+  800
+ ],
+ "settings-003": {
+  "click": [
+   405,
+   451
+  ],
+  "turn": [
+   {
+    "n": 1,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 2,
+    "role": "AXButton",
+    "title": "About",
+    "x": 720,
+    "y": 287,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 3,
+    "role": "AXButton",
+    "title": "Software Update",
+    "x": 685,
+    "y": 327,
+    "w": 105,
+    "h": 24
+   },
+   {
+    "n": 4,
+    "role": "AXButton",
+    "title": "Storage",
+    "x": 713,
+    "y": 367,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 5,
+    "role": "AXButton",
+    "title": "AppleCare & Warranty",
+    "x": 667,
+    "y": 415,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "AirDrop & Continuity",
+    "x": 667,
+    "y": 463,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "AutoFill & Passwords",
+    "x": 667,
+    "y": 511,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXButton",
+    "title": "Date & Time",
+    "x": 699,
+    "y": 551,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXButton",
+    "title": "Language & Region",
+    "x": 678,
+    "y": 591,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXButton",
+    "title": "Login Items & Extensions",
+    "x": 653,
+    "y": 631,
+    "w": 168,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXButton",
+    "title": "Sharing",
+    "x": 713,
+    "y": 671,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 12,
+    "role": "AXButton",
+    "title": "Startup Disk",
+    "x": 695,
+    "y": 711,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 13,
+    "role": "AXButton",
+    "title": "Time Machine",
+    "x": 695,
+    "y": 751,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 14,
+    "role": "AXButton",
+    "title": "Device Management",
+    "x": 678,
+    "y": 783,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 15,
+    "role": "AXMenuButton",
+    "title": "Back",
+    "enabled": false,
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 16,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 17,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 18,
+    "role": "AXStaticText",
+    "value": "General",
+    "x": 713,
+    "y": 202,
+    "w": 49,
+    "h": 20
+   },
+   {
+    "n": 19,
+    "role": "AXStaticText",
+    "id": "com.apple.wifi-settings-extension",
+    "value": "Wi‑Fi",
+    "x": 249,
+    "y": 229,
+    "w": 231,
+    "h": 20
+   },
+   {
+    "n": 20,
+    "role": "AXStaticText",
+    "value": "Manage your overall setup and preferences for Mac, such as s",
+    "x": 617,
+    "y": 228,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "id": "com.apple.BluetoothSettings",
+    "value": "Bluetooth",
+    "x": 282,
+    "y": 258,
+    "w": 189,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   }
+  ],
+  "newer": [
+   {
+    "n": 1,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 2,
+    "role": "AXButton",
+    "title": "About",
+    "x": 720,
+    "y": 287,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 3,
+    "role": "AXButton",
+    "title": "Software Update",
+    "x": 685,
+    "y": 327,
+    "w": 105,
+    "h": 24
+   },
+   {
+    "n": 4,
+    "role": "AXButton",
+    "title": "Storage",
+    "x": 713,
+    "y": 367,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 5,
+    "role": "AXButton",
+    "title": "AppleCare & Warranty",
+    "x": 667,
+    "y": 415,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "AirDrop & Continuity",
+    "x": 667,
+    "y": 463,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "AutoFill & Passwords",
+    "x": 667,
+    "y": 511,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXButton",
+    "title": "Date & Time",
+    "x": 699,
+    "y": 551,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXButton",
+    "title": "Language & Region",
+    "x": 678,
+    "y": 591,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXButton",
+    "title": "Login Items & Extensions",
+    "x": 653,
+    "y": 631,
+    "w": 168,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXButton",
+    "title": "Sharing",
+    "x": 713,
+    "y": 671,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 12,
+    "role": "AXButton",
+    "title": "Startup Disk",
+    "x": 695,
+    "y": 711,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 13,
+    "role": "AXButton",
+    "title": "Time Machine",
+    "x": 695,
+    "y": 751,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 14,
+    "role": "AXButton",
+    "title": "Device Management",
+    "x": 678,
+    "y": 783,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 15,
+    "role": "AXMenuButton",
+    "title": "Back",
+    "enabled": false,
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 16,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 17,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 18,
+    "role": "AXStaticText",
+    "value": "General",
+    "x": 713,
+    "y": 202,
+    "w": 49,
+    "h": 20
+   },
+   {
+    "n": 19,
+    "role": "AXStaticText",
+    "id": "com.apple.wifi-settings-extension",
+    "value": "Wi‑Fi",
+    "x": 249,
+    "y": 229,
+    "w": 231,
+    "h": 20
+   },
+   {
+    "n": 20,
+    "role": "AXStaticText",
+    "value": "Manage your overall setup and preferences for Mac, such as s",
+    "x": 617,
+    "y": 228,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "id": "com.apple.BluetoothSettings",
+    "value": "Bluetooth",
+    "x": 282,
+    "y": 258,
+    "w": 189,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.Desktop-Settings.extension",
+    "value": "Desktop & Dock",
+    "x": 273,
+    "y": 440,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 32,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   }
+  ]
+ },
+ "settings-002-sidebar": {
+  "click": [
+   364,
+   239
+  ],
+  "turn": [
+   {
+    "n": 1,
+    "role": "AXButton",
+    "title": "Back",
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 2,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 3,
+    "role": "AXButton",
+    "title": "Details…",
+    "x": 871,
+    "y": 192,
+    "w": 56,
+    "h": 24
+   },
+   {
+    "n": 4,
+    "role": "AXPopUpButton",
+    "value": "Notify",
+    "x": 874,
+    "y": 237,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 5,
+    "role": "AXPopUpButton",
+    "value": "Never",
+    "x": 878,
+    "y": 297,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "Advanced…",
+    "x": 838,
+    "y": 367,
+    "w": 63,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "Help",
+    "x": 917,
+    "y": 367,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXCheckBox",
+    "value": "0",
+    "enabled": false,
+    "x": 901,
+    "y": 130,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXLink",
+    "title": "Learn More…",
+    "enabled": false,
+    "x": 757,
+    "y": 156,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXStaticText",
+    "value": "Wi‑Fi",
+    "x": 753,
+    "y": 92,
+    "w": 35,
+    "h": 20
+   },
+   {
+    "n": 12,
+    "role": "AXStaticText",
+    "value": "Wi‑Fi",
+    "enabled": false,
+    "x": 575,
+    "y": 131,
+    "w": 35,
+    "h": 20
+   },
+   {
+    "n": 13,
+    "role": "AXStaticText",
+    "value": "Set up Wi‑Fi to wirelessly connect your Mac to the internet.",
+    "enabled": false,
+    "x": 609,
+    "y": 152,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 14,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 15,
+    "role": "AXStaticText",
+    "value": "Wi‑Fi is off",
+    "x": 539,
+    "y": 190,
+    "w": 84,
+    "h": 20
+   },
+   {
+    "n": 16,
+    "role": "AXStaticText",
+    "value": "Ask to join networks",
+    "x": 526,
+    "y": 238,
+    "w": 140,
+    "h": 20
+   },
+   {
+    "n": 17,
+    "role": "AXStaticText",
+    "value": "Known networks will be joined automatically. If no known net",
+    "x": 572,
+    "y": 259,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 18,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 19,
+    "role": "AXStaticText",
+    "value": "Ask to join hotspots",
+    "x": 525,
+    "y": 298,
+    "w": 140,
+    "h": 20
+   },
+   {
+    "n": 20,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "value": "Allow this Mac to automatically discover nearby personal hot",
+    "x": 555,
+    "y": 319,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.Desktop-Settings.extension",
+    "value": "Desktop & Dock",
+    "x": 273,
+    "y": 440,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Notifications-Settings.extension",
+    "value": "Notifications",
+    "x": 264,
+    "y": 622,
+    "w": 240,
+    "h": 20
+   }
+  ],
+  "newer": [
+   {
+    "n": 1,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 2,
+    "role": "AXButton",
+    "title": "About",
+    "x": 720,
+    "y": 287,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 3,
+    "role": "AXButton",
+    "title": "Software Update",
+    "x": 685,
+    "y": 327,
+    "w": 105,
+    "h": 24
+   },
+   {
+    "n": 4,
+    "role": "AXButton",
+    "title": "Storage",
+    "x": 713,
+    "y": 367,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 5,
+    "role": "AXButton",
+    "title": "AppleCare & Warranty",
+    "x": 667,
+    "y": 415,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "AirDrop & Continuity",
+    "x": 667,
+    "y": 463,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "AutoFill & Passwords",
+    "x": 667,
+    "y": 511,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXButton",
+    "title": "Date & Time",
+    "x": 699,
+    "y": 551,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXButton",
+    "title": "Language & Region",
+    "x": 678,
+    "y": 591,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXButton",
+    "title": "Login Items & Extensions",
+    "x": 653,
+    "y": 631,
+    "w": 168,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXButton",
+    "title": "Sharing",
+    "x": 713,
+    "y": 671,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 12,
+    "role": "AXButton",
+    "title": "Startup Disk",
+    "x": 695,
+    "y": 711,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 13,
+    "role": "AXButton",
+    "title": "Time Machine",
+    "x": 695,
+    "y": 751,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 14,
+    "role": "AXButton",
+    "title": "Device Management",
+    "x": 678,
+    "y": 783,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 15,
+    "role": "AXMenuButton",
+    "title": "Back",
+    "enabled": false,
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 16,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 17,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 18,
+    "role": "AXStaticText",
+    "value": "General",
+    "x": 713,
+    "y": 202,
+    "w": 49,
+    "h": 20
+   },
+   {
+    "n": 19,
+    "role": "AXStaticText",
+    "id": "com.apple.wifi-settings-extension",
+    "value": "Wi‑Fi",
+    "x": 249,
+    "y": 229,
+    "w": 231,
+    "h": 20
+   },
+   {
+    "n": 20,
+    "role": "AXStaticText",
+    "value": "Manage your overall setup and preferences for Mac, such as s",
+    "x": 617,
+    "y": 228,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "id": "com.apple.BluetoothSettings",
+    "value": "Bluetooth",
+    "x": 282,
+    "y": 258,
+    "w": 189,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.Desktop-Settings.extension",
+    "value": "Desktop & Dock",
+    "x": 273,
+    "y": 440,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 32,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 33,
+    "role": "AXStaticText",
+    "id": "com.apple.Notifications-Settings.extension",
+    "value": "Notifications",
+    "x": 264,
+    "y": 622,
+    "w": 240,
+    "h": 20
+   }
+  ]
+ },
+ "settings-002-sheet": {
+  "click": [
+   586,
+   450
+  ],
+  "turn": [
+   {
+    "n": 1,
+    "role": "AXButton",
+    "title": "Sign in…",
+    "layer": "sheet",
+    "x": 663,
+    "y": 438,
+    "w": 56,
+    "h": 24,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 2,
+    "role": "AXStaticText",
+    "value": "Sign In to View AppleCare & Warranty",
+    "layer": "sheet",
+    "x": 518,
+    "y": 341,
+    "w": 240,
+    "h": 20,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 3,
+    "role": "AXStaticText",
+    "value": "Sign in with your Apple Account and then come back to view C",
+    "layer": "sheet",
+    "x": 518,
+    "y": 390,
+    "w": 240,
+    "h": 20,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 4,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 5,
+    "role": "AXButton",
+    "title": "About",
+    "x": 720,
+    "y": 287,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "Software Update",
+    "x": 685,
+    "y": 327,
+    "w": 105,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "Storage",
+    "x": 713,
+    "y": 367,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXButton",
+    "title": "AppleCare & Warranty",
+    "x": 667,
+    "y": 415,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXButton",
+    "title": "AirDrop & Continuity",
+    "x": 667,
+    "y": 463,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXButton",
+    "title": "AutoFill & Passwords",
+    "x": 667,
+    "y": 511,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXButton",
+    "title": "Date & Time",
+    "x": 699,
+    "y": 551,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 12,
+    "role": "AXButton",
+    "title": "Language & Region",
+    "x": 678,
+    "y": 591,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 13,
+    "role": "AXButton",
+    "title": "Login Items & Extensions",
+    "x": 653,
+    "y": 631,
+    "w": 168,
+    "h": 24
+   },
+   {
+    "n": 14,
+    "role": "AXButton",
+    "title": "Sharing",
+    "x": 713,
+    "y": 671,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 15,
+    "role": "AXButton",
+    "title": "Startup Disk",
+    "x": 695,
+    "y": 711,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 16,
+    "role": "AXButton",
+    "title": "Time Machine",
+    "x": 695,
+    "y": 751,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 17,
+    "role": "AXButton",
+    "title": "Device Management",
+    "x": 678,
+    "y": 783,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 18,
+    "role": "AXMenuButton",
+    "title": "Back",
+    "enabled": false,
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 19,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 20,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "value": "General",
+    "x": 713,
+    "y": 202,
+    "w": 49,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "id": "com.apple.wifi-settings-extension",
+    "value": "Wi‑Fi",
+    "x": 249,
+    "y": 229,
+    "w": 231,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "value": "Manage your overall setup and preferences for Mac, such as s",
+    "x": 617,
+    "y": 228,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "id": "com.apple.BluetoothSettings",
+    "value": "Bluetooth",
+    "x": 282,
+    "y": 258,
+    "w": 189,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Desktop-Settings.extension",
+    "value": "Desktop & Dock",
+    "x": 273,
+    "y": 440,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 32,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 33,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 34,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 35,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 36,
+    "role": "AXStaticText",
+    "id": "com.apple.Notifications-Settings.extension",
+    "value": "Notifications",
+    "x": 264,
+    "y": 622,
+    "w": 240,
+    "h": 20
+   }
+  ],
+  "newer": [
+   {
+    "n": 1,
+    "role": "AXButton",
+    "title": "Cancel",
+    "layer": "sheet",
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices.",
+    "x": 556,
+    "y": 438,
+    "w": 60,
+    "h": 24
+   },
+   {
+    "n": 2,
+    "role": "AXButton",
+    "title": "Sign in…",
+    "layer": "sheet",
+    "x": 663,
+    "y": 438,
+    "w": 56,
+    "h": 24,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 3,
+    "role": "AXStaticText",
+    "value": "Sign In to View AppleCare & Warranty",
+    "layer": "sheet",
+    "x": 518,
+    "y": 341,
+    "w": 240,
+    "h": 20,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 4,
+    "role": "AXStaticText",
+    "value": "Sign in with your Apple Account and then come back to view C",
+    "layer": "sheet",
+    "x": 518,
+    "y": 390,
+    "w": 240,
+    "h": 20,
+    "dialog": "Sign In to View AppleCare & Warranty Sign in with your Apple Account and then come back to view Coverage for your devices."
+   },
+   {
+    "n": 5,
+    "role": "AXSearchField",
+    "title": "Search",
+    "x": 398,
+    "y": 133,
+    "w": 42,
+    "h": 24
+   },
+   {
+    "n": 6,
+    "role": "AXButton",
+    "title": "About",
+    "x": 720,
+    "y": 287,
+    "w": 35,
+    "h": 24
+   },
+   {
+    "n": 7,
+    "role": "AXButton",
+    "title": "Software Update",
+    "x": 685,
+    "y": 327,
+    "w": 105,
+    "h": 24
+   },
+   {
+    "n": 8,
+    "role": "AXButton",
+    "title": "Storage",
+    "x": 713,
+    "y": 367,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 9,
+    "role": "AXButton",
+    "title": "AppleCare & Warranty",
+    "x": 667,
+    "y": 415,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 10,
+    "role": "AXButton",
+    "title": "AirDrop & Continuity",
+    "x": 667,
+    "y": 463,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 11,
+    "role": "AXButton",
+    "title": "AutoFill & Passwords",
+    "x": 667,
+    "y": 511,
+    "w": 140,
+    "h": 24
+   },
+   {
+    "n": 12,
+    "role": "AXButton",
+    "title": "Date & Time",
+    "x": 699,
+    "y": 551,
+    "w": 77,
+    "h": 24
+   },
+   {
+    "n": 13,
+    "role": "AXButton",
+    "title": "Language & Region",
+    "x": 678,
+    "y": 591,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 14,
+    "role": "AXButton",
+    "title": "Login Items & Extensions",
+    "x": 653,
+    "y": 631,
+    "w": 168,
+    "h": 24
+   },
+   {
+    "n": 15,
+    "role": "AXButton",
+    "title": "Sharing",
+    "x": 713,
+    "y": 671,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 16,
+    "role": "AXButton",
+    "title": "Startup Disk",
+    "x": 695,
+    "y": 711,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 17,
+    "role": "AXButton",
+    "title": "Time Machine",
+    "x": 695,
+    "y": 751,
+    "w": 84,
+    "h": 24
+   },
+   {
+    "n": 18,
+    "role": "AXButton",
+    "title": "Device Management",
+    "x": 678,
+    "y": 783,
+    "w": 119,
+    "h": 24
+   },
+   {
+    "n": 19,
+    "role": "AXMenuButton",
+    "title": "Back",
+    "enabled": false,
+    "x": 524,
+    "y": 90,
+    "w": 28,
+    "h": 24
+   },
+   {
+    "n": 20,
+    "role": "AXMenuButton",
+    "title": "Forward",
+    "enabled": false,
+    "x": 547,
+    "y": 90,
+    "w": 49,
+    "h": 24
+   },
+   {
+    "n": 21,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.AppleIDSettings*AppleIDSettings",
+    "value": "Sign in, with your Apple Account",
+    "x": 273,
+    "y": 179,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 22,
+    "role": "AXStaticText",
+    "value": "General",
+    "x": 713,
+    "y": 202,
+    "w": 49,
+    "h": 20
+   },
+   {
+    "n": 23,
+    "role": "AXStaticText",
+    "id": "com.apple.wifi-settings-extension",
+    "value": "Wi‑Fi",
+    "x": 249,
+    "y": 229,
+    "w": 231,
+    "h": 20
+   },
+   {
+    "n": 24,
+    "role": "AXStaticText",
+    "value": "Manage your overall setup and preferences for Mac, such as s",
+    "x": 617,
+    "y": 228,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 25,
+    "role": "AXStaticText",
+    "id": "com.apple.BluetoothSettings",
+    "value": "Bluetooth",
+    "x": 282,
+    "y": 258,
+    "w": 189,
+    "h": 20
+   },
+   {
+    "n": 26,
+    "role": "AXStaticText",
+    "id": "com.apple.Network-Settings.extension",
+    "value": "Network",
+    "x": 252,
+    "y": 286,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 27,
+    "role": "AXStaticText",
+    "id": "com.apple.Battery-Settings.extension*BatteryPreferences",
+    "value": "Energy",
+    "x": 248,
+    "y": 315,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 28,
+    "role": "AXStaticText",
+    "id": "com.apple.systempreferences.GeneralSettings",
+    "value": "General",
+    "x": 251,
+    "y": 355,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 29,
+    "role": "AXStaticText",
+    "id": "com.apple.Accessibility-Settings.extension",
+    "value": "Accessibility",
+    "x": 263,
+    "y": 383,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 30,
+    "role": "AXStaticText",
+    "id": "com.apple.Appearance-Settings.extension",
+    "value": "Appearance",
+    "x": 262,
+    "y": 411,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 31,
+    "role": "AXStaticText",
+    "id": "com.apple.Desktop-Settings.extension",
+    "value": "Desktop & Dock",
+    "x": 273,
+    "y": 440,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 32,
+    "role": "AXStaticText",
+    "id": "com.apple.Displays-Settings.extension",
+    "value": "Displays",
+    "x": 252,
+    "y": 468,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 33,
+    "role": "AXStaticText",
+    "id": "com.apple.ControlCenter-Settings.extension",
+    "value": "Menu Bar",
+    "x": 255,
+    "y": 497,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 34,
+    "role": "AXStaticText",
+    "id": "com.apple.Siri-Settings.extension*siri-non-sae",
+    "value": "Siri",
+    "x": 238,
+    "y": 525,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 35,
+    "role": "AXStaticText",
+    "id": "com.apple.Spotlight-Settings.extension",
+    "value": "Spotlight",
+    "x": 254,
+    "y": 554,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 36,
+    "role": "AXStaticText",
+    "id": "com.apple.Wallpaper-Settings.extension",
+    "value": "Wallpaper",
+    "x": 256,
+    "y": 582,
+    "w": 240,
+    "h": 20
+   },
+   {
+    "n": 37,
+    "role": "AXStaticText",
+    "id": "com.apple.Notifications-Settings.extension",
+    "value": "Notifications",
+    "x": 264,
+    "y": 622,
+    "w": 240,
+    "h": 20
+   }
+  ]
+ }
+}

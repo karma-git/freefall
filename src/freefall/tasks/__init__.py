@@ -8,7 +8,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..redact import redact_value
 from ..typed_text import scrub as scrub_typed
+from ..private_dir import make_private_dir
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -53,7 +55,7 @@ class TaskStore:
         in_memory = str(path) == ":memory:"
         if not in_memory:
             # Private like the brain's control socket, which shares this folder.
-            Path(path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            make_private_dir(Path(path).parent)
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
         self.session = session
@@ -71,6 +73,8 @@ class TaskStore:
         return Task(r[0], r[1], r[2])
 
     def add(self, title: str, activate: bool = False) -> Task:
+        # The task history outlives the session: no key is stored in it.
+        title = redact_value(title)
         now = time.time()
         # The id first: if asking for it fails, nothing has changed yet, and the
         # active task stays active (public #1178 review: a failed id used to
@@ -149,6 +153,7 @@ class TaskStore:
         return self.db.execute("SELECT id, task_id FROM notes WHERE id > ? ORDER BY id", (note_id,)).fetchall()
 
     def note(self, text: str, task_id: int | None = None) -> None:
+        text = redact_value(text)
         if task_id is None:
             a = self.active()
             task_id = a.id if a else None
@@ -183,6 +188,7 @@ class TaskStore:
             self._write_history(kind, text, task_id)
 
     def _write_history(self, kind: str, text: str, task_id: int | None) -> None:
+        text = redact_value(text)
         self.db.execute(
             "INSERT INTO history (task_id, session, kind, text, created) VALUES (?,?,?,?,?)",
             (task_id, self.session, kind, text, time.time()),

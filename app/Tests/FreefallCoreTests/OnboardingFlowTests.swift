@@ -184,3 +184,32 @@ private func apply(_ f: inout OnboardingFlow, _ m: Move, _ facts: OnboardingFlow
         #expect(zip(g, rows).allSatisfy { $0 == ($1 == .done) })
     }
 }
+
+/// Drive and Live need Input Monitoring (public #2862, #2909, #2379): the
+/// page has a row for it, needed only once Drive or Live is in use.
+@Test func inputMonitoringIsARowOnlyDriveAndLiveNeed() {
+    #expect(OnboardingPermission.allCases == [.accessibility, .screenRecording, .microphone, .inputMonitoring])
+    #expect(OnboardingPermission.allCases.filter(\.onlyForDriveAndLive) == [.inputMonitoring])
+    #expect(OnboardingPermission.needed(driveOrLive: false) == [.accessibility, .screenRecording, .microphone])
+    #expect(OnboardingPermission.needed(driveOrLive: true) == OnboardingPermission.allCases)
+    // Without Drive or Live, the three are enough to pass the page over.
+    let three = [true, true, true, false]
+    #expect(OnboardingPermission.allNeededGranted(three, driveOrLive: false))
+    #expect(!OnboardingPermission.allNeededGranted(three, driveOrLive: true))
+    #expect(OnboardingPermission.allNeededGranted([true, true, true, true], driveOrLive: true))
+    #expect(!OnboardingPermission.allNeededGranted([true, false, true, true], driveOrLive: false))
+    var f = OnboardingFlow(step: .share)
+    #expect(apply(&f, .next, OnboardingFlow.Facts(consentCovered: true,
+                                                  permissionsGranted: OnboardingPermission.allNeededGranted(three, driveOrLive: true))))
+    #expect(f.step == .permissions)  // Drive allowed and Input Monitoring off: the page is shown
+}
+
+/// A row not needed now (Input Monitoring without Drive) is opened only after
+/// every needed one is allowed.
+@Test func anOptionalRowWaitsForTheNeededOnes() {
+    let im: Set<Int> = [OnboardingPermission.inputMonitoring.rawValue]
+    #expect(PermissionFocus.rows([true, false, true, false], optional: im) == [.done, .current, .done, .waiting])
+    #expect(PermissionFocus.rows([true, true, true, false], optional: im) == [.done, .done, .done, .current])
+    #expect(PermissionFocus.rows([false, true, true, false], optional: []) == [.current, .done, .done, .waiting])
+    #expect(PermissionFocus.rows([true, true, true, true], optional: im) == [.done, .done, .done, .done])
+}

@@ -128,6 +128,33 @@ import Testing
         #expect(opens.calls.count == 2)
     }
 
+    /// `activate` on a Background open (an open-only task, docs/PROTOCOL.md):
+    /// an app or folder comes forward; a link never does, and the field means
+    /// nothing in dry-run or Guide.
+    @Test func backgroundActivateBringsOnlyAnAppOrFolderForward() {
+        let opens = Opens()
+        let e = executor(.background, opens: opens)
+        e.defaultHandler = { _ in URL(fileURLWithPath: "/Applications/Browser.app") }
+        #expect(e.execute(.open(target: "Safari"), mapping: nil, activate: true).ok)
+        #expect(e.execute(.open(target: "downloads"), mapping: nil, activate: true).ok)
+        #expect(e.execute(.open(target: "https://example.com"), mapping: nil, activate: true).ok)
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).ok)
+        #expect(opens.calls.map(\.1) == [true, true, false, false])
+        let dry = executor(.dryRun, opens: opens).execute(.open(target: "Safari"), mapping: nil, activate: true)
+        let guide = executor(.guide, opens: opens).execute(.open(target: "Safari"), mapping: nil, activate: true)
+        #expect(dry.ok && !guide.ok && opens.calls.count == 4)
+        // Private mode: off_target_app comes first, so only the shared app can come forward.
+        let shared = executor(.background, target: "FixtureApp", opens: opens)
+        #expect(shared.execute(.open(target: "Safari"), mapping: nil, activate: true).error == "off_target_app")
+        #expect(shared.execute(.open(target: "downloads"), mapping: nil, activate: true).error == "off_target_app")
+        #expect(opens.calls.count == 4)
+        // The wire field decodes, and is absent by default.
+        let wire = #"{"cmd_id":"c_000000000001","line":"open \"Safari\"","mode":"background","activate":true}"#
+        let cmd = try? JSONDecoder().decode(WireCommand.self, from: Data(wire.utf8))
+        #expect(cmd?.activate == true)
+        #expect(WireCommand(cmdID: "c_1", line: "open \"Safari\"").activate == nil)
+    }
+
     /// Background mode stopped on step 1 with `no_target_app`: `open "Safari"`
     /// opened it without bringing it forward, and the next key had nowhere to
     /// go. The app just opened now receives keys and typing.

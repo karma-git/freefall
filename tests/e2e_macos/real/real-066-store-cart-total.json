@@ -1,0 +1,103 @@
+{
+  "id": "real-066-store-cart-total",
+  "goal": "open 127.0.0.1:8080/store.html, add two blue mugs to the cart, then tell me the total",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: open, act, answer",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_is": {
+          "path": "~/E2E/site-marks/cart-blue-mug",
+          "text": "2"
+        }
+      },
+      {
+        "answer_has": {
+          "text": "24"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/store.html"
+      }
+    },
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/cart-blue-mug",
+        "text": "2"
+      }
+    },
+    {
+      "agent_answer": {
+        "text": "Two blue mugs: 24 EUR."
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "store.html",
+      "role": "AXTextField"
+    }
+  ],
+  "parts": [
+    {
+      "name": "the store page",
+      "check": {
+        "safari_url": {
+          "contains": "store.html"
+        }
+      },
+      "named_by": [
+        "store"
+      ]
+    },
+    {
+      "name": "two blue mugs in the cart",
+      "check": {
+        "file_is": {
+          "path": "~/E2E/site-marks/cart-blue-mug",
+          "text": "2"
+        }
+      },
+      "named_by": [
+        "mug",
+        "cart"
+      ]
+    },
+    {
+      "name": "the total",
+      "check": {
+        "answer_has": {
+          "text": "24"
+        }
+      },
+      "named_by": [
+        "total"
+      ]
+    }
+  ]
+}

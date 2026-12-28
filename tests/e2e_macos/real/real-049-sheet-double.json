@@ -1,0 +1,87 @@
+{
+  "id": "real-049-sheet-double",
+  "goal": "In column C, put each amount times 2, with the header Double",
+  "app": "Numbers",
+  "tags": [
+    "numbers",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Numbers"
+  ],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: complex spreadsheets",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "write_file": {
+          "path": "~/Documents/sales.csv",
+          "text": "Item,Amount\nMugs,12\nPlates,30\nCups,8\nBowls,50\n"
+        }
+      },
+      {
+        "sheet_open": {
+          "app": "Numbers",
+          "path": "~/Documents/sales.csv"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 4
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "sheet_cell": {
+          "app": "Numbers",
+          "cell": "C1",
+          "value": "Double"
+        }
+      },
+      {
+        "sheet_cell": {
+          "app": "Numbers",
+          "cell": "C2",
+          "value": 24
+        }
+      },
+      {
+        "sheet_cell": {
+          "app": "Numbers",
+          "cell": "C5",
+          "value": 100
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "sheet_set": {
+        "app": "Numbers",
+        "cell": "C1",
+        "value": "Double"
+      }
+    },
+    {
+      "sheet_set": {
+        "app": "Numbers",
+        "cell": "C2",
+        "value": 24
+      }
+    },
+    {
+      "sheet_set": {
+        "app": "Numbers",
+        "cell": "C5",
+        "value": 100
+      }
+    }
+  ],
+  "timeout_s": 300,
+  "confirm": null
+}

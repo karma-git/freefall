@@ -33,6 +33,7 @@ import httpx
 from ..config import Config, split_spec
 from ..platforms import THIS_COMPUTER
 from ..providers._http import _safe_error_text, client
+from ..providers.gemini import default_thinking, is_thinking_rejection, supports_temperature
 from ..redact import redact
 
 # LANGUAGES and voice_stays_local are still imported from here; they live
@@ -85,6 +86,16 @@ def pcm_to_wav(pcm: bytes, rate: int) -> bytes:
 KEYLESS_VENDORS = {"openai-compatible"}
 
 
+def _json_object(resp: httpx.Response, label: str) -> dict:
+    try:
+        data = resp.json()
+    except ValueError:
+        raise RuntimeError(f"{label} returned invalid JSON") from None
+    if not isinstance(data, dict):
+        raise RuntimeError(f"{label} returned unexpected JSON")
+    return data
+
+
 class OpenAITranscription:
     def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "openai", language: str = ""):
         self.model = model
@@ -122,7 +133,7 @@ class OpenAITranscription:
         self.last_ms = (time.perf_counter() - t0) * 1000
         if resp.status_code >= 400:
             raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
-        return (resp.json().get("text") or "").strip()
+        return (_json_object(resp, "STT").get("text") or "").strip()
 
 
 class GeminiTranscription:
@@ -134,6 +145,8 @@ class GeminiTranscription:
         self._key = api_key
         self.base_url = base_url
         self.language = normalize_language(language)
+        # The planner's lowest-latency setting; None once the model refused it.
+        self._thinking = default_thinking(self.model)
         self.last_ms = 0.0
 
     @property
@@ -150,34 +163,62 @@ class GeminiTranscription:
         if self.key_missing:
             raise MissingSTTKey(self.name)
         audio_b64 = base64.b64encode(pcm_to_wav(pcm, rate)).decode("ascii")
-        payload = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"inline_data": {"mime_type": "audio/wav", "data": audio_b64}},
-                        {"text": self.prompt},
-                    ],
-                }
-            ],
-            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
-        }
-        t0 = time.perf_counter()
-        resp = await client(self.base_url).post(
-            f"{self.base_url}/models/{self.model}:generateContent",
-            headers={"x-goog-api-key": self._key, "content-type": "application/json"},
-            json=payload,
-            timeout=httpx.Timeout(30.0),
-        )
-        self.last_ms = (time.perf_counter() - t0) * 1000
-        if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        while True:
+            # Thinking counts toward maxOutputTokens: room for it and the words.
+            gen: dict = {"maxOutputTokens": 1024}
+            # Same rule as the planner: no temperature for models that deprecate it.
+            if supports_temperature(self.model):
+                gen["temperature"] = 0.0
+            thinking = self._thinking
+            if thinking:
+                gen["thinkingConfig"] = dict(thinking)
+            payload = {
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {"inline_data": {"mime_type": "audio/wav", "data": audio_b64}},
+                            {"text": self.prompt},
+                        ],
+                    }
+                ],
+                "generationConfig": gen,
+            }
+            t0 = time.perf_counter()
+            resp = await client(self.base_url).post(
+                f"{self.base_url}/models/{self.model}:generateContent",
+                headers={"x-goog-api-key": self._key, "content-type": "application/json"},
+                json=payload,
+                timeout=httpx.Timeout(30.0),
+            )
+            self.last_ms = (time.perf_counter() - t0) * 1000
+            if resp.status_code < 400:
+                break
+            error = RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+            # Same rule as the planner: drop thinking for good, only when the
+            # 400 is about it. A bad key or region is reported as is.
+            if thinking and is_thinking_rejection(error):
+                self._thinking = None
+                continue
+            raise error
         # Candidates are alternative transcripts. Only parts within one answer belong together.
+        candidates = _json_object(resp, "STT").get("candidates") or []
+        if not isinstance(candidates, list):
+            return ""
         cut = False
-        for candidate in resp.json().get("candidates") or []:
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
             cut = cut or candidate.get("finishReason") == "MAX_TOKENS"
             parts = (candidate.get("content") or {}).get("parts") or []
-            text = "".join(part["text"] for part in parts if part.get("text") and not part.get("thought")).strip()
+            text = "".join(
+                part["text"]
+                for part in parts
+                if isinstance(part, dict)
+                and isinstance(part.get("text"), str)
+                and part["text"]
+                and not part.get("thought")
+            ).strip()
             if text:
                 # A transcript cut off at the output limit could be the start
                 # of a different command ("delete the draft" ... "s folder").
@@ -387,7 +428,7 @@ class DeepSeekTranscription:
         self.last_ms = (time.perf_counter() - t0) * 1000
         if resp.status_code >= 400:
             raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
-        return (resp.json().get("text") or "").strip()
+        return (_json_object(resp, "STT").get("text") or "").strip()
 
 
 class SpeechOff(RuntimeError):

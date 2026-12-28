@@ -104,6 +104,56 @@ public enum CaptureSource: String, Equatable, Sendable {
         return out
     }
 
+    /// One on-screen window as the window server lists it (Quartz points).
+    public struct ListedWindow: Sendable {
+        public var pid: Int32
+        public var layer: Int
+        public var alpha: Double
+        public var bundleID: String?
+        public var bounds: (x: Double, y: Double, w: Double, h: Double)
+        public init(pid: Int32, layer: Int, alpha: Double = 1, bundleID: String? = nil,
+                    bounds: (x: Double, y: Double, w: Double, h: Double)) {
+            self.pid = pid
+            self.layer = layer
+            self.alpha = alpha
+            self.bundleID = bundleID
+            self.bounds = bounds
+        }
+    }
+
+    /// Window layers that never hold a dialog for the task: the Dock (20),
+    /// the menu bar (24) and its status items and clock (25).
+    public static let chromeLayers: Set<Int> = [20, 24, 25]
+
+    /// Processes that show system prompts (permission, password, Gatekeeper,
+    /// save panels) on any layer, the normal one included.
+    public static let promptOwners: Set<String> = [
+        "com.apple.UserNotificationCenter", "com.apple.SecurityAgent", "com.apple.coreautha",
+        "com.apple.CoreServicesUIAgent", "com.apple.universalaccessAuthWarn",
+        "com.apple.appkit.xpc.openAndSavePanelService", "com.apple.LocalAuthenticationRemoteService",
+    ]
+
+    /// Notification banners: never a dialog of the task.
+    public static let notificationOwners: Set<String> = ["com.apple.notificationcenterui"]
+
+    /// Every visible window that can put something in front of the target
+    /// app `pid`: all its own windows, alerts and panels on any layer
+    /// included; any other process's window above the normal layer (an
+    /// alert, a system prompt), except the Dock, the menu bar and its clock,
+    /// notification banners and Freefall's own windows (`own`); and system
+    /// prompt processes' windows on any layer. Another app's normal window
+    /// is left out. The replan check counts only changes inside these.
+    public static func coverWindows(_ listed: [ListedWindow], pid: Int32, own: Int32) -> [(x: Double, y: Double, w: Double, h: Double)] {
+        listed.compactMap { w in
+            guard w.alpha > 0, w.bounds.w > 0, w.bounds.h > 0 else { return nil }
+            if w.pid == pid { return w.layer >= 0 ? w.bounds : nil }
+            if w.pid == own { return nil }
+            if let b = w.bundleID, notificationOwners.contains(b) { return nil }
+            if let b = w.bundleID, promptOwners.contains(b) { return w.bounds }
+            return w.layer > 0 && !chromeLayers.contains(w.layer) ? w.bounds : nil
+        }
+    }
+
     /// The first point where `planned` would press, release or scroll that is
     /// not on any of the target's windows (Quartz global points), e.g. a gap
     /// between two windows or the crop's padding. In drive mode such an event

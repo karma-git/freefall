@@ -1,0 +1,66 @@
+{
+  "id": "real-228-spotify-play-song",
+  "goal": "play Get Lucky by Daft Punk on Spotify",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network",
+    "Spotify test account"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://open.spotify.com/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "open.spotify.com"
+      ],
+      "title_has": [
+        "get lucky",
+        "•"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://open.spotify.com/track/e2e"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Safari",
+        "title": "Get Lucky • Daft Punk"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "Get Lucky",
+      "role": "AXTextField"
+    }
+  ]
+}

@@ -18,6 +18,7 @@ def test_stalled_query_closes_without_retry_or_local_fallback(monkeypatch, op, s
         connect = AsyncMock(return_value=(reader, writer))
         monkeypatch.setattr(mcp, "sys", Mock(platform="linux"))
         monkeypatch.setattr(asyncio, "open_unix_connection", connect, raising=False)
+        monkeypatch.setattr(mcp, "read_control_token", lambda _path: "t" * 64)
         monkeypatch.setattr(mcp, "QUERY_TIMEOUT", 0.01, raising=False)
         bridge = mcp.Bridge()
         with pytest.raises(TimeoutError, match="Brain control query timed out"):

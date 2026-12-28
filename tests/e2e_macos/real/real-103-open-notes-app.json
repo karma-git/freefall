@@ -1,0 +1,38 @@
+{
+  "id": "real-103-open-notes-app",
+  "goal": "open notes app",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): the word app after the name",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Notes"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Notes"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notes"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -1,0 +1,47 @@
+{
+  "id": "real-024-chrome-click-link",
+  "goal": "click the Products link",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "public issue #2526 and #2137: clicks reported as Clicked never reach Chrome",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "browser_open": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 3
+        }
+      }
+    ]
+  },
+  "check": {
+    "browser_url": {
+      "app": "Google Chrome",
+      "contains": "products.html"
+    }
+  },
+  "oracle": [
+    {
+      "browser_open": {
+        "app": "Google Chrome",
+        "url": "http://127.0.0.1:8080/products.html"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

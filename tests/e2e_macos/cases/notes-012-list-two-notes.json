@@ -48,5 +48,19 @@
     }
   ],
   "timeout_s": 180,
-  "confirm": null
+  "confirm": null,
+  "task_checks": [
+    {
+      "note_exists": {
+        "title": "Milk",
+        "contains": "buy milk"
+      }
+    },
+    {
+      "note_exists": {
+        "title": "Eggs",
+        "contains": "buy eggs"
+      }
+    }
+  ]
 }

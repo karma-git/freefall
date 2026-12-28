@@ -1,0 +1,45 @@
+{
+  "id": "real-045-hidden-files",
+  "goal": "show hidden files in Finder",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "com.apple.finder",
+          "key": "AppleShowAllFiles",
+          "type": "bool",
+          "value": "false"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "com.apple.finder",
+      "key": "AppleShowAllFiles",
+      "value": "1"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "com.apple.finder",
+        "key": "AppleShowAllFiles",
+        "type": "bool",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

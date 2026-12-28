@@ -1,0 +1,39 @@
+{
+  "id": "real-121-windows-settings-search",
+  "goal": "search Settings for display",
+  "app": "Settings",
+  "tags": [
+    "settings",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): Windows: the Settings search box, then the result",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "settings_page": {
+      "page": "Display"
+    }
+  },
+  "check_note": "Settings keeps its window title Settings on every page (Windows Server 2025, build 26100), and Display is also an item on the System page; the breadcrumb (System > Display) is what names the open page",
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Settings"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Settings",
+        "title": "Display"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

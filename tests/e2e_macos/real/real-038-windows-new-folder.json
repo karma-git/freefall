@@ -1,0 +1,36 @@
+{
+  "id": "real-038-windows-new-folder",
+  "goal": "make a folder called Trips in my Documents",
+  "app": "File Explorer",
+  "tags": [
+    "explorer",
+    "real"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "public issue #3003 (everyday Windows tasks)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/Documents/Trips"
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_exists": {
+      "path": "~/Documents/Trips"
+    }
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Trips"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

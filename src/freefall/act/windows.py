@@ -182,6 +182,13 @@ BUTTON_DOWN = {"left": MOUSEEVENTF_LEFTDOWN, "right": MOUSEEVENTF_RIGHTDOWN, "mi
 BUTTON_UP = {"left": MOUSEEVENTF_LEFTUP, "right": MOUSEEVENTF_RIGHTUP, "middle": MOUSEEVENTF_MIDDLEUP}
 
 
+def virtual_key(key: str | None) -> int:
+    vk = VK_NAMES.get(key or "")
+    if vk is None:
+        raise ValueError(f"unavailable key on Windows: {key!r}")
+    return vk
+
+
 class WindowsBackend:
     name = "sendinput"
     # The longest `type` line it takes: one character per TYPE_GAP_S makes
@@ -257,10 +264,7 @@ class WindowsBackend:
             self._dispatch(inputs)
             return
         if e.kind in {"key_down", "key_up"}:
-            vk = VK_NAMES.get(e.key or "")  # already canonicalized by the parser
-            if vk is None:
-                raise ValueError(f"unavailable key on Windows: {e.key!r}")
-            self._dispatch(self._vk_inputs(vk, up=e.kind == "key_up"))
+            self._dispatch(self._vk_inputs(virtual_key(e.key), up=e.kind == "key_up"))
             return
         if e.kind == "unicode":
             # Line breaks and tabs go as VK_RETURN / VK_TAB: most Windows controls

@@ -1,0 +1,57 @@
+{
+  "id": "real-227-spotify-search",
+  "goal": "search Spotify for Daft Punk",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network",
+    "Spotify test account"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://open.spotify.com/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "open.spotify.com/search/",
+        "daft"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://open.spotify.com/search/daft%20punk"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "Daft",
+      "role": "AXTextField"
+    }
+  ]
+}

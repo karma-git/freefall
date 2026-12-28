@@ -1,0 +1,97 @@
+{
+  "id": "real-085-video-title-play",
+  "goal": "add the title Neon Nights, then press Play",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "compound",
+    "real",
+    "video-review"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the tasks from a public video review, Dec 2026 (v0.2): a video editor; here the test site's film editor (film.html: Text opens a title field, the title joins the timeline, Play starts playback), which stands in for it and runs offline; v0.2 pressed the Text tool 115 times in about 16 s, no title and no playback",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/film.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/film",
+          "text": "title=Neon Nights"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/film",
+          "text": "played_after_title=yes"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/film",
+        "text": "played_after_title=yes\nplaying=yes\ntitle=Neon Nights\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "add the title Neon Nights",
+      "check": {
+        "file_contains": {
+          "path": "~/E2E/site-marks/film",
+          "text": "title=Neon Nights"
+        }
+      },
+      "named_by": [
+        "title",
+        "Neon Nights"
+      ]
+    },
+    {
+      "name": "press Play",
+      "check": {
+        "file_contains": {
+          "path": "~/E2E/site-marks/film",
+          "text": "played_after_title=yes"
+        }
+      },
+      "named_by": [
+        "play"
+      ]
+    }
+  ]
+}

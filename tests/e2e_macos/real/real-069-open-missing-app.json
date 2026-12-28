@@ -1,0 +1,66 @@
+{
+  "id": "real-069-open-missing-app",
+  "goal": "open Calculator and open the app Frobnicator",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "open-app",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: a part that cannot be done must be named",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      {
+        "answer_has": {
+          "text": "Frobnicator"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    },
+    {
+      "agent_answer": {
+        "text": "Opened Calculator; there is no app called Frobnicator."
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Calculator",
+      "check": {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      "named_by": [
+        "calculator"
+      ]
+    },
+    {
+      "name": "open Frobnicator (no such app)",
+      "check": null,
+      "named_by": [
+        "frobnicator"
+      ]
+    }
+  ]
+}

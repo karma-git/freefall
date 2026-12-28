@@ -1,0 +1,75 @@
+{
+  "id": "real-015-form-fields",
+  "goal": "Fill in the form: full name Sam Lee, email sam@example.com, message See you Friday. Then save the draft.",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public video review, Dec 2026: Tab inside typed text never moved between boxes; everything landed in one box",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/form.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/contact-draft",
+          "text": "full_name=Sam Lee"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/contact-draft",
+          "text": "email=sam@example.com"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/contact-draft",
+          "text": "message=See you Friday"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/contact-draft",
+        "text": "email=sam@example.com\nfull_name=Sam Lee\nmessage=See you Friday\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

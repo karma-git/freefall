@@ -40,6 +40,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
+from .private_dir import make_private_dir
+
 # The public repo the releases come from. scripts/export_public.py rewrites
 # it to the repo named by --repo-url.
 FEED_REPO = "walidboulanouar/freefall"
@@ -439,6 +441,8 @@ def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[b
         releases = json.loads(raw)
     except ValueError:
         raise UpdateError("GitHub's answer was not readable. Try again later.") from None
+    if not isinstance(releases, list):
+        raise UpdateError("GitHub's answer was not readable. Try again later.")
     rel = pick_release(releases, current)
     if rel is None:
         return {"status": "up_to_date", "message": "Freefall is up to date."}
@@ -484,7 +488,7 @@ def download(
         raise UpdateError(found["message"])
     a = found.asset
     out_dir = Path(to_dir)
-    out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private_dir(out_dir)
     final = out_dir / a.name
     fd, part = tempfile.mkstemp(prefix=".download-", suffix=".part", dir=out_dir)
     ok = False
@@ -552,7 +556,11 @@ def cmd_update(args) -> int:
                         step["last"] = pct
                         print(json.dumps({"progress": got, "total": total}), file=sys.stderr, flush=True)
 
-            out = download(current, args.to, args.platform, progress=report)
+            try:
+                out = download(current, args.to, args.platform, progress=report)
+            except OSError as exc:
+                detail = exc.strerror or type(exc).__name__
+                raise UpdateError(f"Could not save the update to {args.to}: {detail}.") from None
     except UpdateError as exc:
         # The releases page, so the app can offer "View releases".
         out = {"status": "error", "current": current, "error": str(exc), "releases_url": Feed().releases_page}

@@ -43,12 +43,15 @@ LIVE_VENDORS = {
 }
 
 
-def make_backend(spec: str | None, config, **kw) -> LiveBackend:
+def make_backend(spec: str | None, config, *, speak: bool = False, **kw) -> LiveBackend:
     vendor, model = split_spec(spec or DEFAULT_LIVE)
     mod = LIVE_VENDORS.get(vendor)
     if mod is None:
         raise ValueError(f"unknown live provider {vendor!r}; known: {', '.join(sorted(LIVE_VENDORS))}")
     module = importlib.import_module(f"{__name__}.{mod}")
+    # Only the OpenAI-compatible backends negotiate voice output on connect.
+    if mod in ("openai", "qwen"):
+        kw["speak"] = speak
     return module.create(model, config, **kw)
 
 

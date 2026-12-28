@@ -75,7 +75,7 @@ public final class SecureFieldMask: @unchecked Sendable {
     /// A check of one web page (by `identity`) for password fields.
     var checkPage: (Int) -> PageCheck = { SecureFieldMask.checkRememberedPage($0) }
     /// Local log lines (the client log, never the brain).
-    public var onLog: ((String) -> Void)?
+    public var onLog: ((LogLine) -> Void)?
     private var cappedLogged = Set<pid_t>()
     var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
     var background: (@escaping () -> Void) -> Void = { DispatchQueue.global(qos: .utility).async(execute: $0) }
@@ -131,8 +131,10 @@ public final class SecureFieldMask: @unchecked Sendable {
                 let first = found.capped && cappedLogged.insert(pid).inserted
                 lock.unlock()
                 if first {
-                    onLog?("password scan of pid \(pid) stopped at its limit (1500 elements or 0.3 s): "
-                        + "password fields past it are not hidden")
+                    onLog?("""
+                    password scan of pid \(public: pid) stopped at its limit (1500 elements or 0.3 s): \
+                    password fields past it are not hidden
+                    """)
                 }
             }
             // Public #1280: walking our own SwiftUI children from a worker can

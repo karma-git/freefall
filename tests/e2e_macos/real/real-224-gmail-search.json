@@ -1,0 +1,58 @@
+{
+  "id": "real-224-gmail-search",
+  "goal": "in Gmail, find the emails about invoices",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network",
+    "Google test account"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://mail.google.com/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "mail.google.com",
+        "#search/",
+        "invoice"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://mail.google.com/mail/u/0/#search/invoices"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "invoice",
+      "role": "AXTextField"
+    }
+  ]
+}

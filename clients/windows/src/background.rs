@@ -65,18 +65,21 @@ fn button_msgs(b: Button) -> (u32, u32, usize) {
     }
 }
 
-const MODIFIER_NAMES: [&str; 12] = [
+const MODIFIER_NAMES: [&str; 15] = [
     "cmd",
     "win",
     "rightcmd",
+    "rightwin",
     "shift",
     "rightshift",
     "control",
     "ctrl",
     "rightcontrol",
+    "rightctrl",
     "option",
     "alt",
     "rightoption",
+    "rightalt",
     "fn",
 ];
 
@@ -368,6 +371,12 @@ mod tests {
             }
         );
         assert_eq!(m[5], Msg::Char { unit: ';' as u16 });
+        for alias in ["rightwin", "rightctrl", "rightalt"] {
+            assert!(
+                messages(&[PlannedEvent::KeyDown { key: alias.into() }]).is_err(),
+                "{alias}"
+            );
+        }
     }
 
     #[test]

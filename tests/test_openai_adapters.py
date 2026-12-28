@@ -206,6 +206,10 @@ class AdapterTests(IsolatedAsyncioTestCase):
             with mock_http(lambda _, row=row: httpx.Response(200, json={"answers": [{"name": "done", **row}]})):
                 with self.assertRaises(ValueError):
                     await OpenAIDecisions(api_key="test").decide(QUESTIONS[:1], text="test")
+        for body in ([], {"unexpected": True}):
+            with mock_http(lambda _, body=body: httpx.Response(200, json=body)):
+                with self.assertRaises(ValueError):
+                    await OpenAIDecisions(api_key="test").decide(QUESTIONS[:1], text="test")
 
     async def test_responses_incremental(self):
         class Stream(httpx.AsyncByteStream):

@@ -1,6 +1,6 @@
 """Google Gemini Computer Use provider (`streamGenerateContent` SSE over httpx).
 
-Calls a Gemini computer-use model (default `gemini-4-neon`) with the native
+Calls a Gemini computer-use model (default `gemini-3.5-flash-lite`) with the native
 `computerUse` tool enabled for `ENVIRONMENT_DESKTOP`, maps the model's
 normalized 0-999 grid coordinates into screenshot pixel space, and streams
 Freefall line commands as each action arrives.
@@ -22,7 +22,7 @@ from .gemini import output_budget
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from .gemini import _drop_thinking_for_retry, default_thinking, is_thinking_rejection, stream_error_text
 
-DEFAULT_MODEL = "gemini-4-neon"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_ENVIRONMENT = "ENVIRONMENT_DESKTOP"
 GRID_SIZE = 1000

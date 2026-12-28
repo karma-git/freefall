@@ -1,0 +1,58 @@
+{
+  "id": "real-229-notion-new-page",
+  "goal": "make a new Notion page called Trip ideas",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network",
+    "Notion test account"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.notion.so/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "notion.so/"
+      ],
+      "title_has": [
+        "trip ideas"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.notion.so/Trip-ideas-e2e"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Safari",
+        "title": "Trip ideas"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

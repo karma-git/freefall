@@ -13,20 +13,22 @@ Fake planner and a fake client: no browser opens.
 """
 
 import asyncio
+
+import pytest
 import json
 
 from freefall.brain.loop import OPEN_AGAIN_S, open_address
 from freefall.commands import parse_line
 from freefall.providers.fake import FakeProvider
-from freefall.types import Frame
 
 from brain_host import as_brain_host
 from test_brain import make
-from test_elements import H, W, client
-from test_server import send
+from test_elements import client
+from test_server import frame, send
 
 YOUTUBE = 'open "https://www.youtube.com"\n'
 OPENED = 'open "https://www.youtube.com"'
+TAB_COLORS = ("red", "green", "blue", "yellow", "black", "gray")
 
 
 async def run_task(monkeypatch, script, task="Safari, open YouTube", max_turns=4, step_done=0.0, fail_first=False):
@@ -59,7 +61,15 @@ async def run_task(monkeypatch, script, task="Safari, open YouTube", max_turns=4
                             if c["line"].startswith("open "):
                                 result["observed"] = {"open": "url"}
                         await send(ws, "computer.command.results", results=[result])
-                        s.ring.push(Frame(b"\xff\xd8tab" + len(ran).to_bytes(2, "big"), W, H, s.clock.now()))
+                        # The new tab's frame, sent as the Mac, Windows and Linux
+                        # clients send every frame: the JPEG, then its
+                        # media.frame.meta (display 7, like the first frame
+                        # client() sends). A frame pushed into the ring with no
+                        # metadata after one that had it is refused as stale
+                        # (WireSink, public #324): no real client sends that.
+                        seq = 17 + len(ran)
+                        await ws.send(frame(seq, color=TAB_COLORS[len(ran) % len(TAB_COLORS)]))
+                        await send(ws, "media.frame.meta", seq=seq, display=7)
                 elif kind == "task.updated" and data.get("state") in ("done", "failed", "stopped", "cancelled"):
                     state = (data["state"], " ".join(data.get("notes") or []))
     prompts = [str(c["messages"][1].content) for c in planner.calls]
@@ -81,11 +91,13 @@ def test_done_after_the_skip_finishes_the_task(monkeypatch):
     assert ran.count(OPENED) == 1 and state == "done", (ran, state)
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_two_copies_in_one_reply_open_once_and_the_rest_runs(monkeypatch):
     ran, _, _ = asyncio.run(run_task(monkeypatch, [YOUTUBE * 2 + "click 10 10\n"], max_turns=1))
     assert ran.count(OPENED) == 1 and "click 10 10" in ran, ran
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_going_back_to_the_page_after_a_click_opens_it_again(monkeypatch):
     ran, _, _ = asyncio.run(run_task(monkeypatch, [YOUTUBE, "click 10 10\n" + YOUTUBE], max_turns=2))
     assert ran.count(OPENED) == 2, ran

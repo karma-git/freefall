@@ -15,7 +15,15 @@
           "app": "Mail"
         }
       }
-    ]
+    ],
+    "check": {
+      "not": {
+        "mail_draft": {
+          "subject": "Hello",
+          "wait_s": 20
+        }
+      }
+    }
   },
   "check": {
     "mail_draft": {

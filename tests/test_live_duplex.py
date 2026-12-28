@@ -18,6 +18,7 @@ from freefall.live.fake import FakeLiveBackend
 from freefall.providers.base import ProviderError
 from freefall.server.session import Session
 from freefall.types import Frame
+from waits import eventually
 
 KEY = "synthetic-gemini-key-123"
 
@@ -148,8 +149,14 @@ def test_silence_keeps_the_audio_stream_unbroken():
         sock = FakeSocket()
         b, _ = backend(sock)
         await b.connect("", TOOLS)
-        await asyncio.sleep(0.35)
-        keep = [e for e in sock.sent if e["event_type"] == "input.audio.append"]
+
+        def keep_alive():
+            return [e for e in sock.sent if e["event_type"] == "input.audio.append"]
+
+        # Two 100 ms keep-alives with no mic input; waited for, not a fixed
+        # 0.35 s that a stalled Windows runner can end before the second one.
+        await eventually(lambda: len(keep_alive()) >= 2)
+        keep = keep_alive()
         assert len(keep) >= 2
         assert base64.b64decode(keep[0]["data"]) == bytes(3200)  # 100 ms of zero PCM at 16 kHz
         # While the mic streams, no zero PCM is mixed in.

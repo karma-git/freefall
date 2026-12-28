@@ -1,0 +1,72 @@
+{
+  "id": "real-014-downloads-pdfs",
+  "goal": "Put all the PDFs in my Downloads folder into a new folder there called PDFs",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public video review, Dec 2026: a folder clean-up was finished but it never said done and kept searching",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "write_file": {
+          "path": "~/Downloads/a.pdf",
+          "text": "pdf a\n"
+        }
+      },
+      {
+        "write_file": {
+          "path": "~/Downloads/b.pdf",
+          "text": "pdf b\n"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "dir_count": {
+          "path": "~/Downloads/PDFs",
+          "glob": "*.pdf",
+          "count": 2
+        }
+      },
+      {
+        "file_absent": {
+          "path": "~/Downloads/a.pdf"
+        }
+      },
+      {
+        "file_absent": {
+          "path": "~/Downloads/b.pdf"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Downloads/PDFs"
+      }
+    },
+    {
+      "move": {
+        "src": "~/Downloads/a.pdf",
+        "dst": "~/Downloads/PDFs/a.pdf"
+      }
+    },
+    {
+      "move": {
+        "src": "~/Downloads/b.pdf",
+        "dst": "~/Downloads/PDFs/b.pdf"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

@@ -1,0 +1,72 @@
+{
+  "id": "real-058-ouvre-safari-notes",
+  "goal": "Ouvre Safari et Notes",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "french",
+    "open-app",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Safari"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Notes"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Safari"
+      }
+    },
+    {
+      "open_app": {
+        "app": "Notes"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "ouvrir Safari",
+      "check": {
+        "window_open": {
+          "app": "Safari"
+        }
+      },
+      "named_by": [
+        "safari"
+      ]
+    },
+    {
+      "name": "ouvrir Notes",
+      "check": {
+        "window_open": {
+          "app": "Notes"
+        }
+      },
+      "named_by": [
+        "notes"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Shipping</title>
+<style>li[aria-selected="true"]{background:#cde} li{padding:4px;list-style:none}</style></head>
+<body>
+<h1>Shipping</h1>
+<p>Choose a shipping option with the arrow keys or by clicking it, then press Return or Confirm.</p>
+<ul id="opts" role="listbox" tabindex="0" aria-label="Shipping options">
+<li role="option" id="o1" data-v="standard">Standard</li>
+<li role="option" id="o2" data-v="economy">Economy</li>
+<li role="option" id="o3" data-v="express">Express</li>
+<li role="option" id="o4" data-v="overnight">Overnight</li>
+<li role="option" id="o5" data-v="pickup">Pickup</li>
+</ul>
+<p><button id="confirm">Confirm</button></p>
+<p id="done"></p>
+<script>
+const list = document.getElementById("opts");
+const opts = [...list.querySelectorAll("[role=option]")];
+let i = 0;
+function show() {
+  opts.forEach((o, k) => o.setAttribute("aria-selected", String(k === i)));
+  list.setAttribute("aria-activedescendant", opts[i].id);
+}
+function send() {
+  fetch("/e2e/mark?name=shipping&value=" + opts[i].dataset.v);
+  document.getElementById("done").textContent = "Confirmed: " + opts[i].textContent;
+}
+list.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { i = Math.min(i + 1, opts.length - 1); show(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { i = Math.max(i - 1, 0); show(); e.preventDefault(); }
+  else if (e.key === "Enter") { send(); e.preventDefault(); }
+});
+opts.forEach((o, k) => o.addEventListener("click", () => { i = k; show(); list.focus(); }));
+document.getElementById("confirm").addEventListener("click", send);
+show();
+</script>
+</body></html>

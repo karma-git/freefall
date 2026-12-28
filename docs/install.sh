@@ -94,6 +94,17 @@ download_checked() {
 }
 
 install_macos() {
+  arch=${FREEFALL_ARCH:-$(uname -m)}
+  case "$arch" in
+    arm64 | aarch64) ;;
+    *)
+      # uname may report x86_64 in a translated terminal on Apple silicon.
+      if [ -n "${FREEFALL_ARCH:-}" ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]; then
+        fail "the macOS installer requires Apple silicon; this machine is $arch"
+      fi
+      ;;
+  esac
+
   ver=$(sw_vers -productVersion 2>/dev/null || echo 0)
   major=${ver%%.*}
   [ "$major" -ge 14 ] 2>/dev/null || fail "Freefall needs macOS 14 or newer (this Mac has $ver)."
@@ -118,17 +129,15 @@ install_macos() {
 
   mkdir -p "$DEST" || fail "cannot create $DEST"
   [ -w "$DEST" ] || fail "cannot write to $DEST"
-  STAGE="$DEST/.Freefall.app.installing"
-  rm -rf "$STAGE"
-  ditto "$MNT/Freefall.app" "$STAGE" || fail "could not copy Freefall.app to $DEST"
+  STAGE=$(mktemp -d "$DEST/.Freefall.app.installing.XXXXXX") || fail "cannot create a staging directory in $DEST"
+  ditto "$MNT/Freefall.app" "$STAGE/Freefall.app" || fail "could not copy Freefall.app to $DEST"
   hdiutil detach -quiet "$MNT" >/dev/null 2>&1 || hdiutil detach -force -quiet "$MNT" >/dev/null 2>&1 || true
   MNT=""
 
   if [ -e "$DEST/Freefall.app" ]; then
     rm -rf "$DEST/Freefall.app" || fail "could not replace $DEST/Freefall.app"
   fi
-  mv "$STAGE" "$DEST/Freefall.app" || fail "could not move Freefall.app into $DEST"
-  STAGE=""
+  mv "$STAGE/Freefall.app" "$DEST/Freefall.app" || fail "could not move Freefall.app into $DEST"
   # Only this app, and only after its checksum matched.
   xattr -dr com.apple.quarantine "$DEST/Freefall.app" 2>/dev/null || true
   say "Installed $DEST/Freefall.app"
@@ -152,8 +161,14 @@ install_linux() {
   download_checked "$APPIMAGE_NAME"
 
   mkdir -p "$DEST" || fail "cannot create $DEST"
-  chmod 755 "$TMP/$APPIMAGE_NAME"
-  mv "$TMP/$APPIMAGE_NAME" "$DEST/freefall" || fail "could not write $DEST/freefall"
+  [ ! -d "$DEST/freefall" ] || fail "$DEST/freefall is a directory"
+  # Stage on the destination filesystem so mv can replace the old file with
+  # a rename even when the download directory is on another volume.
+  STAGE=$(mktemp "$DEST/.freefall.installing.XXXXXX") || fail "cannot create a staging file in $DEST"
+  cp "$TMP/$APPIMAGE_NAME" "$STAGE" || fail "could not stage $DEST/freefall"
+  chmod 755 "$STAGE" || fail "could not make $DEST/freefall executable"
+  mv "$STAGE" "$DEST/freefall" || fail "could not write $DEST/freefall"
+  STAGE=""
   say "Installed $DEST/freefall"
   case ":$PATH:" in
     *":$DEST:"*) say "Run: freefall" ;;

@@ -1,0 +1,38 @@
+{
+  "id": "real-109-open-misspelled-did-you-mean",
+  "goal": "open Calculatr",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): a misspelled name: did_you_mean and the bounded recovery turn",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "check": {
+    "window_open": {
+      "app": "Calculator"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

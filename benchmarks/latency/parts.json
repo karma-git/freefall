@@ -518,31 +518,66 @@
        "n": 100
       }
      },
-     "command": "python3 scripts/latency_bench.py --baseline v0.3.1 (part perception)"
+     "command": "python3 scripts/latency_bench.py --baseline v0.3.1 (part perception)",
+     "same_day": {
+      "commit": "0068ebdd6e7eff0d55b1a8bc69a9ef3fbb5ca78a",
+      "command": "python3 scripts/latency_bench.py --part perception",
+      "frame_age_ms": {"p50": 102.1, "p95": 426.5, "n": 100},
+      "step_ms": {"p50": 1040.7, "p95": 1072.2, "n": 100},
+      "task_ms": {"p50": 2010.2, "p95": 2034.2, "n": 60},
+      "accuracy": "60/60"
+     },
+     "note": "The p95 is not a wait for the table: it is step 1 of loop-menu, where the newest frame is a heartbeat frame about 420 ms old on an unchanged screen, with its table already in. The wait is the p50: the simulated AX read (--ax-ms 100) after a changed frame."
     },
     {
      "name": "one batched AX call per node with scalar fallback (top 10 #2)",
      "source": "OSS L1+L2",
-     "p50_ms": null,
-     "p95_ms": null,
-     "accuracy": null
+     "commit": "bb2e4c0878f32ab85d884b59b663ac70a1d8b60e",
+     "p50_ms": 102.5,
+     "p95_ms": 423.9,
+     "accuracy": "60/60",
+     "numbers": {
+      "frame_age_ms": {"p50": 102.5, "p95": 423.9, "n": 100},
+      "step_ms": {"p50": 1042.3, "p95": 1065.5, "n": 100},
+      "task_ms": {"p50": 2011.4, "p95": 2059.2, "n": 60}
+     },
+     "command": "python3 scripts/latency_bench.py --part perception",
+     "ax_calls": "per listed element 2 instead of about 11 (role, subrole, title, description, position, size, identifier, placeholder, help, value, children), per container 2 instead of 5, per snapshot and re-read before acting 1 instead of 8; counted from the code, not timed",
+     "note": "Swift client only: the host harness simulates the AX read at a fixed 100 ms, so it cannot see this change and measures the same as approach 1 (within 1 ms). The real read time needs the suite macOS VM. Password fields: only role, subrole and frame are asked for, as before."
     },
     {
      "name": "element table deltas; actionable rows first under a byte budget (top 10 #5)",
      "source": "OSS L3+L5",
-     "p50_ms": null,
-     "p95_ms": null,
-     "accuracy": null
+     "commit": "fa53e2b1a5456858058682a8e3ad26cbdea94990",
+     "p50_ms": 102.0,
+     "p95_ms": 422.6,
+     "accuracy": "60/60",
+     "numbers": {
+      "frame_age_ms": {"p50": 102.0, "p95": 422.6, "n": 100},
+      "step_ms": {"p50": 1041.0, "p95": 1068.1, "n": 100},
+      "task_ms": {"p50": 2005.9, "p95": 2033.2, "n": 60}
+     },
+     "command": "python3 scripts/latency_bench.py --part perception, with --table-deltas added to its bench_speed.py args (the simulated client sends changed rows since the last table)",
+     "note": "Brain applies deltas on the table they name and re-checks the merged table like a full one; prompt lists layer, then actionable, then named rows, cut at 8000 bytes with an 'N more elements left out' line. Same time as approach 1: the fixture tables are 3 to 10 rows, and a stub model's wait does not depend on prompt size. The saving is prompt tokens on dense apps with a real model (suite VM). Measured only, not for merge."
     },
     {
      "name": "element table sent in the same message as its frame",
      "source": "ours",
-     "p50_ms": null,
-     "p95_ms": null,
-     "accuracy": null
+     "commit": "2557f7f862aa07dcbd7c190ae475edf3d51f16b1",
+     "p50_ms": 1.0,
+     "p95_ms": 320.6,
+     "accuracy": "60/60",
+     "numbers": {
+      "frame_age_ms": {"p50": 1.0, "p95": 320.6, "n": 100},
+      "step_ms": {"p50": 975.1, "p95": 1151.8, "n": 100},
+      "task_ms": {"p50": 1929.8, "p95": 1945.9, "n": 60}
+     },
+     "command": "python3 scripts/latency_bench.py --part perception, with --table-with-frame added to its bench_speed.py args (the simulated client reads the table first and sends it right before its frame)",
+     "note": "Lower frame age because the frame reaches the brain after the AX read, not because the wait went away. Step 1 is about 100 ms faster (no table wait at the start), the step that ends a task is about 100 ms slower (its changed frame arrives 100 ms later), per step p95 is worse (1151.8 vs 1072.2 ms), which fails the release gate. Some of its middle-step gain is a simulator artifact: the simulated client sends no capture time, so the brain counts an earlier frame that arrives late as the action's change. Measured only, not built in Swift."
     }
    ],
-   "winner": null,
+   "winner": "pending VM run",
+   "winner_why": "The host harness cannot pick one: approaches 1, 2 and 3 measure the same there (within 1 ms, 60/60), because it simulates the AX read at a fixed 100 ms. Approach 4 has the lowest frame age but makes per step p95 worse (gate 2), so it cannot ship. Candidate: approach 2, the only one that shortens the read itself on a real Mac. It wins only if the suite VM run shows the same tables byte for byte and a faster read: scripts/e2e/ax_table_diff.py --base origin/main --head <this PR>.",
    "pr": null,
    "spec": "part-perception.md"
   },

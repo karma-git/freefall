@@ -1,0 +1,41 @@
+{
+  "id": "real-124-linux-files-location-bar",
+  "goal": "go to the tmp folder in Files",
+  "app": "Files",
+  "tags": [
+    "files",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "keyboard first (v0.4.0): Linux: the Files location bar by ctrl+l, then Return",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Files",
+      "title": "tmp"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Files"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Files",
+        "title": "tmp"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

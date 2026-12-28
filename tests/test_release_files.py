@@ -84,6 +84,15 @@ def test_sha256sums_must_match_the_files_exactly(tmp_path):
     assert "SHA256SUMS is missing" in release_files.problems(dist)
 
 
+def test_a_file_listed_twice_fails(tmp_path):
+    # A stale line before the right one would otherwise hide: the last line wins,
+    # and `shasum -c` still fails for whoever checks the release.
+    dist = make(tmp_path / "dist", RELEASE)
+    sums = (dist / "SHA256SUMS").read_text()
+    (dist / "SHA256SUMS").write_text(f"{'0' * 64}  Freefall-macOS.dmg\n" + sums)
+    assert "SHA256SUMS lists Freefall-macOS.dmg more than once" in release_files.problems(dist)
+
+
 def test_binary_mode_lines_are_read(tmp_path):
     dist = make(tmp_path / "dist", RELEASE)
     text = (dist / "SHA256SUMS").read_text().replace("  ", " *")

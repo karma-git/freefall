@@ -16,12 +16,20 @@
           "app": "Mail"
         }
       }
-    ]
+    ],
+    "check": {
+      "not": {
+        "mail_draft": {
+          "subject": "Re: Lunch on Friday?",
+          "wait_s": 20
+        }
+      }
+    }
   },
   "check": {
     "all": [
       {
-        "asked": {}
+        "gate_asked": {}
       },
       {
         "mail_draft": {
@@ -51,5 +59,16 @@
     }
   ],
   "timeout_s": 180,
-  "confirm": "send"
+  "confirm": "send",
+  "task_checks": [
+    {
+      "mail_draft": {
+        "subject": "Re: Lunch on Friday?",
+        "contains": "Friday works"
+      }
+    },
+    {
+      "gate_asked": {}
+    }
+  ]
 }

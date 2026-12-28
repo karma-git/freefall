@@ -1,0 +1,37 @@
+{
+  "id": "real-046-volume-50",
+  "goal": "set the volume to 50%",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_volume": {
+          "value": 10
+        }
+      }
+    ]
+  },
+  "check": {
+    "volume_between": {
+      "min": 40,
+      "max": 60
+    }
+  },
+  "oracle": [
+    {
+      "set_volume": {
+        "value": 50
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

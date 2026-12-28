@@ -1,0 +1,98 @@
+{
+  "id": "real-083-video-crop-poster",
+  "goal": "make a TikTok poster: crop the picture to 9 by 16, then add the title Neon Apsara",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "compound",
+    "real",
+    "video-review"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the tasks from a public video review, Dec 2026 (v0.2): a free photo editor; here the test site's poster editor (poster.html: Crop opens Width and Height fields, Text opens a Title field), which stands in for it and runs offline; v0.2 typed the size onto the Crop button, not into a field, 32 commands, no crop and no title",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/poster.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/poster",
+          "text": "aspect=9:16"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/poster",
+          "text": "title=Neon Apsara"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/poster",
+        "text": "aspect=9:16\nh=1200\ntitle=Neon Apsara\nw=675\n"
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "crop the picture to 9 by 16",
+      "check": {
+        "file_contains": {
+          "path": "~/E2E/site-marks/poster",
+          "text": "aspect=9:16"
+        }
+      },
+      "named_by": [
+        "crop",
+        "9"
+      ]
+    },
+    {
+      "name": "add the title Neon Apsara",
+      "check": {
+        "file_contains": {
+          "path": "~/E2E/site-marks/poster",
+          "text": "title=Neon Apsara"
+        }
+      },
+      "named_by": [
+        "title",
+        "Neon Apsara"
+      ]
+    }
+  ]
+}

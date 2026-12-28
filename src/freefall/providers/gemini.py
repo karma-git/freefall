@@ -17,22 +17,52 @@ ERROR_TEXT_LIMIT = 400
 _GENERIC_INVALID_ARGUMENT = "request contains an invalid argument"
 
 
+def _model_version(model: str) -> tuple[int, int]:
+    """(major, minor) of a Gemini model ID. Gemini 4 models may be named
+    without a number (`gemini-helium`): an ID with no digit at all after
+    `gemini-` is read as the current generation, 4. An ID that has digits but
+    no `gemini-N` version (`gemini-robotics-er-2-preview`) and a non-Gemini ID
+    read as 2, as before."""
+    low = model.lower()
+    m = re.search(r"gemini-(\d+)(?:\.(\d+))?", low)
+    if m:
+        return int(m.group(1)), int(m.group(2)) if m.group(2) is not None else 0
+    name = low.rpartition("gemini-")[2] if "gemini-" in low else ""
+    if name and not any(ch.isdigit() for ch in name):
+        return 4, 0
+    return 2, 0
+
+
+def supports_temperature(model: str) -> bool:
+    """False for models that deprecate `temperature`: Gemini 3.5 Flash and
+    Flash-Lite, 3.6, 3.7 and 3.8 Flash, and every Gemini 4 model. They ignore
+    it today (HTTP 200) and Google says later models may reject it with HTTP
+    400. Google lists only Flash and Flash-Lite at 3.5 and later 3.x versions,
+    so Gemini 3.x Pro models keep it, as do 3.1, 3.0 and 2.x."""
+    major, minor = _model_version(model)
+    if major >= 4:
+        return False
+    if major == 3 and minor >= 5:
+        return "flash" not in model.lower()
+    return True
+
+
 def default_thinking(model: str) -> dict | None:
     """Lowest-latency thinking setting for a control loop.
 
     Gemini 2.x Flash takes `thinkingBudget: 0`; Gemini 3.x Flash (except 3.8)
-    uses `thinkingLevel: minimal`; Gemini 4 models and `gemini-3.8-flash`
-    reject `minimal` and support `low` as their lowest level. Gemini 2/3 Pro
-    models keep defaults.
+    uses `thinkingLevel: minimal`; Gemini 4 models (including IDs named
+    without a number, such as `gemini-helium`) and `gemini-3.8-flash` reject
+    `minimal` and support `low` as their lowest level. Gemini 2/3 Pro models
+    keep defaults.
     """
-    m = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
-    major = int(m.group(1)) if m else 2
-    minor = int(m.group(2)) if m and m.group(2) is not None else 0
+    low = model.lower()
+    major, minor = _model_version(model)
     if major >= 4:
-        if any(tag in model for tag in ("live", "image", "tts", "embedding", "decision")):
+        if any(tag in low for tag in ("live", "image", "tts", "embedding", "decision")):
             return None
         return {"thinkingLevel": "low"}
-    if "flash" not in model:
+    if "flash" not in low:
         return None
     if major < 3:
         return {"thinkingBudget": 0}
@@ -85,7 +115,14 @@ def output_budget(max_tokens: int, thinking: dict | None) -> int:
     return max(max_tokens, min(max_tokens + THINKING_HEADROOM, MAX_OUTPUT_CAP))
 
 
-def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: int, thinking: dict | None) -> dict:
+def build_payload(
+    messages: list[Message],
+    images: Sequence[Frame],
+    max_tokens: int,
+    thinking: dict | None,
+    *,
+    model: str = "",
+) -> dict:
     system = "\n\n".join(m.content for m in messages if m.role == "system")
     contents: list[dict] = []
     for m in messages:
@@ -98,7 +135,10 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
             contents.append({"role": "user", "parts": []})
         parts = [{"inline_data": {"mime_type": f.mime, "data": f.b64()}} for f in images]
         contents[-1]["parts"] = parts + contents[-1]["parts"]
-    gen: dict = {"maxOutputTokens": output_budget(max_tokens, thinking), "temperature": 0.2}
+    gen: dict = {"maxOutputTokens": output_budget(max_tokens, thinking)}
+    # No model given (older callers): keep the old payload.
+    if not model or supports_temperature(model):
+        gen["temperature"] = 0.2
     if thinking:
         gen["thinkingConfig"] = dict(thinking)
     payload: dict = {"contents": contents, "generationConfig": gen}
@@ -145,7 +185,7 @@ class GeminiProvider:
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         self.timing = StreamTiming()
-        payload = build_payload(messages, images, max_tokens, self.thinking)
+        payload = build_payload(messages, images, max_tokens, self.thinking, model=self.model)
         retried = False
         while True:
             yielded = False

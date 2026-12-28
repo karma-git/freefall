@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from io import BytesIO
+from unittest.mock import AsyncMock
 
 from PIL import Image
 
@@ -270,6 +271,51 @@ def test_serve_treats_off_and_none_pointer_as_disabled(monkeypatch, capsys):
     assert "unknown pointer" not in captured.err and captured.out.count("brain listening on") == 2
 
 
+def test_serve_refuses_non_loopback_host_by_default(monkeypatch, capsys):
+    called = []
+
+    async def fake_serve(*args, **kwargs):
+        called.append(args)
+
+    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
+    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    for host in ("0.0.0.0", "203.0.113.10", "example.com"):
+        args = build_parser().parse_args(["serve", "--host", host, "--provider", "fake:demo", "--decider", "local"])
+        assert args.func(args) == 2
+    captured = capsys.readouterr()
+    assert not called
+    assert "brain listening on" not in captured.out
+    assert "FREEFALL_ALLOW_REMOTE_WS=1" in captured.err
+
+
+def test_serve_allows_loopback_and_explicit_remote_opt_in(monkeypatch, capsys):
+    seen = []
+
+    async def fake_serve(host, port, cfg, **kwargs):
+        seen.append(host)
+
+    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
+    monkeypatch.setattr("freefall.server.serve", fake_serve)
+    for host in ("127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1"):
+        args = build_parser().parse_args(["serve", "--host", host, "--provider", "fake:demo", "--decider", "local"])
+        assert args.func(args) in (None, 0)
+
+    monkeypatch.setenv("FREEFALL_ALLOW_REMOTE_WS", "1")
+    monkeypatch.setenv("FREEFALL_MCP_TOKEN", "t0k3n-" + "Qx9Lm4Tz7Wq2Zr8Vb5Nc1Kd6" + "Ae3Hf")  # remote needs it
+    args = build_parser().parse_args(["serve", "--host", "0.0.0.0", "--provider", "fake:demo", "--decider", "local"])
+    assert args.func(args) in (None, 0)
+    assert seen == ["127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1", "0.0.0.0"]
+
+
+def test_server_serve_enforces_loopback_directly(monkeypatch):
+    import asyncio
+    from freefall import server
+
+    monkeypatch.delenv("FREEFALL_ALLOW_REMOTE_WS", raising=False)
+    with pytest.raises(ValueError, match="FREEFALL_ALLOW_REMOTE_WS=1"):
+        asyncio.run(server.serve("0.0.0.0", 0, Config()))
+
+
 def test_demo_script_is_valid_and_harmless():
     parsed = parse_all(DEMO_SCRIPT, width=1280, height=800)
     assert all(isinstance(p, Command) for p in parsed), parsed
@@ -323,7 +369,7 @@ def test_demo_runs_end_to_end_in_dry_run():
 
 
 @asynccontextmanager
-async def _session(cfg, mode):
+async def _session(cfg, mode, *, target_app=None):
     hub = Hub(cfg, owner_token=APP_OWNER_TOKEN)  # the app that started the brain
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
@@ -333,6 +379,7 @@ async def _session(cfg, mode):
                 mode=mode,
                 modes=["dry-run", "background", "drive"],
                 drive_consent=True,
+                target_app=target_app,
                 **owner_fields(),
             )
             await ws.send(_frame())
@@ -343,11 +390,14 @@ async def _session(cfg, mode):
 
 
 @pytest.mark.parametrize("mode", ["background", "drive"])
-def test_scripted_model_never_acts_outside_dry_run(mode):
-    """Demo picked, Drive allowed: the scripted click and typing must not reach a real app."""
+@pytest.mark.parametrize("target_app", [None, "Notepad"])
+def test_scripted_model_never_acts_outside_dry_run(mode, target_app):
+    """Demo picked, Drive allowed: the scripted click and typing must not reach a real app.
+    A client that shares one app (the Windows client's --private, public #3124) is no exception."""
 
     async def run():
-        async with _session(Config(provider="fake:demo", decider="local"), mode) as (ws, s):
+        cfg = Config(provider="fake:demo", decider="local")
+        async with _session(cfg, mode, target_app=target_app) as (ws, s):
             await _send(ws, "input.text.append", text="hi")
             async with asyncio.timeout(5):
                 while True:
@@ -365,12 +415,33 @@ def test_scripted_model_never_acts_outside_dry_run(mode):
     asyncio.run(run())
 
 
-def test_per_task_scripted_provider_refused_outside_dry_run():
+@pytest.mark.parametrize("target_app", [None, "Notepad"])
+@pytest.mark.parametrize("spec", ["fake:demo", "FAKE: demo", "fake:Demo"])
+def test_per_task_scripted_provider_refused_outside_dry_run(target_app, spec):
     async def run():
-        async with _session(Config(provider="openrouter:some/model", decider="local"), "background") as (_, s):
+        cfg = Config(provider="openrouter:some/model", decider="local")
+        async with _session(cfg, "background", target_app=target_app) as (_, s):
             with pytest.raises(DryRunOnly):
-                await s.call("run_task", text="hi", provider="fake:demo")
+                await s.call("run_task", text="hi", provider=spec)
             assert s.job is None
+
+    asyncio.run(run())
+
+
+def test_demo_override_cannot_send_a_click_after_switching_to_private_background():
+    """The per-line check follows the task's own provider, not the session's."""
+
+    async def run():
+        cfg = Config(provider="fake:fixture", decider="local")
+        async with _session(cfg, "dry-run", target_app="Notepad") as (_, s):
+            sink = s.brain(provider="fake:demo", planning=True).executor
+            await s.call("set_mode", mode="background")
+            s.cmd_id = "c_000000000001"
+            s.request = AsyncMock(return_value={"ok": True})
+            assert await s.ring.wait_first()
+            result = await sink.execute(parse_line("click 640 360"), s.ring.newest())
+            assert result.error == "dry_run_only"
+            s.request.assert_not_awaited()
 
     asyncio.run(run())
 

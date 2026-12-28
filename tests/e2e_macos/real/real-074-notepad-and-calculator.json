@@ -1,0 +1,71 @@
+{
+  "id": "real-074-notepad-and-calculator",
+  "goal": "open Notepad and Calculator",
+  "app": "Notepad",
+  "tags": [
+    "notepad",
+    "real",
+    "open-app",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the request list for v0.4.0: \"open X and Y\" on Windows",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "window_open": {
+          "app": "Notepad"
+        }
+      },
+      {
+        "window_open": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notepad"
+      }
+    },
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Notepad",
+      "check": {
+        "window_open": {
+          "app": "Notepad"
+        }
+      },
+      "named_by": [
+        "notepad"
+      ]
+    },
+    {
+      "name": "open Calculator",
+      "check": {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      "named_by": [
+        "calculator"
+      ]
+    }
+  ]
+}

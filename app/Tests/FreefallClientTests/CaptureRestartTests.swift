@@ -18,7 +18,7 @@ import ScreenCaptureKit
         let current = session.newCapturer()
         session.capturer = current
         var logs: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
 
         session.captureStopped(old)  // a capturer already replaced
         #expect(session.captureRestart == nil)
@@ -44,7 +44,7 @@ import ScreenCaptureKit
         session.captureRestarts = 1  // the system stopped capture and it restarted once
         var logs: [String] = []
         var errors: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
         session.events.error = { errors.append($0.code) }
 
         session.captureStartFailed(c, error: Self.gone, permitted: true)
@@ -64,7 +64,7 @@ import ScreenCaptureKit
         session.captureRestarts = 1
         session.screensAsleep = true
         var logs: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
 
         session.captureStartFailed(c, error: Self.gone, permitted: true)
         #expect(session.captureRestart == nil && !session.capturing)
@@ -87,7 +87,7 @@ import ScreenCaptureKit
         session.captureRestarts = 1
         session.screensAsleep = true  // what com.apple.screenIsLocked sets
         var logs: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
 
         session.captureStartFailed(c, error: Self.gone, permitted: true)
         #expect(session.captureRestart == nil)
@@ -126,7 +126,7 @@ import ScreenCaptureKit
         let c = session.newCapturer()
         session.capturer = c
         var logs: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
 
         session.captureStopped(c)
         session.userStop()  // a restart waits when the user pauses
@@ -208,7 +208,7 @@ import ScreenCaptureKit
         session.watchScreens()
         var logs: [String] = []
         var errors: [String] = []
-        session.events.log = { logs.append($0) }
+        session.events.log = { logs.append($0.text) }
         session.events.error = { errors.append($0.code) }
 
         session.captureStopped(c)  // an earlier system stop: a restart waits

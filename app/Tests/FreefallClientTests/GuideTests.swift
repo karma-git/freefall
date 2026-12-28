@@ -180,26 +180,35 @@ final class FakeSink: PCMSink {
 
     func sayEnvelope(_ text: String) -> Envelope { Envelope(type: EventType.say, ts: 0, data: ["text": .string(text)]) }
 
-    @MainActor @Test func sayLinesAreSpokenInDryRunAndBackgroundWithoutACloudKey() {
+    /// v0.4.0 does not speak back: a say line, in every mode, only shows its bubble.
+    @MainActor @Test func sayLinesOnlyShowTheirBubble() {
+        #expect(!Freefall.voiceOutput)
         for mode: InputMode in [.dryRun, .background, .guide] {
             var cfg = SessionConfig()
             cfg.mode = mode
-            cfg.speech = SpeechSettings(enabled: true, engine: .openai)  // the cloud voice picked, but there is no key
-            cfg.speechKey = { nil }
-            let s = ClientSession(config: cfg)
-            #expect(s.speaker is SystemSpeech, "no key: the on-device voice, mode \(mode)")
+            cfg.speech = SpeechSettings(enabled: true, engine: .openai)  // spoken replies asked for, with a key
+            var keyReads = 0
+            cfg.speechKey = { keyReads += 1; return "k" }
+            let overlay = OverlayController()  // never shown
+            let s = ClientSession(config: cfg, overlay: overlay)
+            #expect(s.speaker == nil, "no speaker is made, mode \(mode)")
             let fake = FakeSpeech()
-            s.speaker = fake
+            s.speaker = fake  // even one put in place is never used
+            var said: [String] = []
+            s.events.say = { said.append($0) }
             s.handle(sayEnvelope("Search is the field at the top."))
+            #expect(overlay.model.bubble?.text == "Search is the field at the top.", "mode \(mode)")
             s.handle(sayEnvelope("Then press Search."))
-            #expect(fake.spoken == ["Search is the field at the top.", "Then press Search."], "mode \(mode)")
-            // The talk shortcut and Esc twice both silence it.
-            s.stopSpeaking()
-            s.userStop()
-            #expect(fake.stops == 2)
-            s.handle(sayEnvelope("after stop"))
-            #expect(fake.spoken.count == 2)  // stopped sessions stay quiet until the next request
+            #expect(overlay.model.bubble?.text == "Then press Search.", "mode \(mode)")
+            #expect(said == ["Search is the field at the top.", "Then press Search."], "mode \(mode)")
+            #expect(fake.spoken.isEmpty, "mode \(mode)")
+            #expect(keyReads == 0, "the OpenAI key is never read for a voice, mode \(mode)")
+            #expect(s.capabilities.contains("say.stream"), "the bubble still streams, mode \(mode)")
         }
+    }
+
+    /// The speech engines themselves, used only when `Freefall.voiceOutput` is on.
+    @MainActor @Test func speechEnginesForSettings() {
         // Voice off, and default settings (spoken replies are opt-in): no engine at all.
         #expect(Speech.make(SpeechSettings(enabled: false), openAIKey: { "k" }) == nil)
         #expect(Speech.make(SpeechSettings(), openAIKey: { "k" }) == nil)
@@ -224,13 +233,19 @@ final class FakeSink: PCMSink {
     // MARK: Cloud voice, streamed
 
     /// A fetch that yields `chunks` one by one, waiting `gap` between them.
-    static func slowFetch(_ chunks: [Data], gap: UInt64 = 40_000_000, requests: Box<[URLRequest]>) -> OpenAISpeech.Fetch {
+    /// With `open`, it holds everything after the first chunk until the test
+    /// sets `open.value`: the test sees the stream half done on any runner.
+    static func slowFetch(_ chunks: [Data], gap: UInt64 = 40_000_000, requests: Box<[URLRequest]>,
+                          open: Box<Bool>? = nil) -> OpenAISpeech.Fetch {
         { req in
             requests.value.append(req)
             return AsyncThrowingStream { c in
                 let t = Task {
-                    for ch in chunks {
+                    for (i, ch) in chunks.enumerated() {
                         try? await Task.sleep(nanoseconds: gap)
+                        if i > 0, let open {
+                            while !open.value && !Task.isCancelled { try? await Task.sleep(nanoseconds: 5_000_000) }
+                        }
                         if Task.isCancelled { break }
                         c.yield(ch)
                     }
@@ -243,7 +258,9 @@ final class FakeSink: PCMSink {
 
     final class Box<T> { var value: T; init(_ v: T) { value = v } }
 
-    func waitUntil(_ cond: () -> Bool, timeout: Double = 2) async {
+    /// Only a guard against a hang: it ends as soon as `cond` holds, so a
+    /// loaded runner makes a test slower, never red.
+    func waitUntil(_ cond: () -> Bool, timeout: Double = GuideTests.lineEndTimeout) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -274,13 +291,16 @@ final class FakeSink: PCMSink {
     @Test func cloudVoiceStreamsAndStartsOnTheFirstChunk() async throws {
         let sink = FakeSink()
         let reqs = Box<[URLRequest]>([])
+        let open = Box(false)
         let chunk = Data(repeating: 1, count: 4_800)
         let tts = OpenAISpeech(key: "sk-test-123", voice: "nova", rate: 0.5, sink: sink,
-                               fetch: Self.slowFetch([chunk, chunk, chunk, Data([1, 2, 3])], requests: reqs))
+                               fetch: Self.slowFetch([chunk, chunk, chunk, Data([1, 2, 3])], requests: reqs, open: open))
         tts.speak("Search is at the top.")
         await waitUntil { !sink.chunks.isEmpty }
-        // Playing before the stream is done: only the first chunk so far.
+        // Playing before the stream is done: the fetch holds the rest until
+        // `open`, so only the first chunk so far, however slow the runner.
         #expect(sink.chunks.count < 4)
+        open.value = true
         await waitUntil { sink.chunks.count == 4 }
         #expect(sink.chunks.map(\.count) == [4_800, 4_800, 4_800, 2])  // the odd tail byte is dropped
         let req = try #require(reqs.value.first)

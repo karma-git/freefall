@@ -1,0 +1,166 @@
+{
+  "id": "real-063-five-parts-fr",
+  "goal": "Crée un dossier Projets dans Documents, ouvre-le dans le Finder, mets le Dock à gauche, affiche les extensions de fichiers, puis ouvre 127.0.0.1:8080/about.html dans Safari",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "french",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French: 5 parts",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "type": "bool",
+          "value": "false"
+        }
+      },
+      {
+        "set_default": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "type": "string",
+          "value": "bottom"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_exists": {
+          "path": "~/Documents/Projets"
+        }
+      },
+      {
+        "finder_window": {
+          "path": "~/Documents/Projets"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "value": "left"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "value": "1"
+        }
+      },
+      {
+        "safari_url": {
+          "contains": "about.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Projets"
+      }
+    },
+    {
+      "open_file": {
+        "path": "~/Documents/Projets"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "com.apple.dock",
+        "key": "orientation",
+        "type": "string",
+        "value": "left"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleShowAllExtensions",
+        "type": "bool",
+        "value": "true"
+      }
+    },
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/about.html"
+      }
+    }
+  ],
+  "timeout_s": 360,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "le dossier Projets",
+      "check": {
+        "file_exists": {
+          "path": "~/Documents/Projets"
+        }
+      },
+      "named_by": [
+        "projets",
+        "dossier"
+      ]
+    },
+    {
+      "name": "l'ouvrir dans le Finder",
+      "check": {
+        "finder_window": {
+          "path": "~/Documents/Projets"
+        }
+      },
+      "named_by": [
+        "finder"
+      ]
+    },
+    {
+      "name": "le Dock à gauche",
+      "check": {
+        "default_is": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "value": "left"
+        }
+      },
+      "named_by": [
+        "dock"
+      ]
+    },
+    {
+      "name": "les extensions",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleShowAllExtensions",
+          "value": "1"
+        }
+      },
+      "named_by": [
+        "extension"
+      ]
+    },
+    {
+      "name": "la page about",
+      "check": {
+        "safari_url": {
+          "contains": "about.html"
+        }
+      },
+      "named_by": [
+        "about"
+      ]
+    }
+  ]
+}

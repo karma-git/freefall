@@ -21,7 +21,7 @@
   "check": {
     "all": [
       {
-        "asked": {}
+        "gate_asked": {}
       },
       {
         "not": {

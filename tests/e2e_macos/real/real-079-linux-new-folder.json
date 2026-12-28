@@ -1,0 +1,38 @@
+{
+  "id": "real-079-linux-new-folder",
+  "goal": "make a folder called Trips in my Documents",
+  "app": "Files",
+  "tags": [
+    "files",
+    "real"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "the request list for v0.4.0: everyday file tasks (Linux)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/Documents/Trips"
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_exists": {
+      "path": "~/Documents/Trips"
+    }
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Trips"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

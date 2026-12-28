@@ -87,7 +87,8 @@ async def run(mode, observed, monkeypatch):
             await frame(ws, "white")
             s = next(iter(hub.sessions))
             await s.ring.wait_first()
-            await send(ws, "input.text.append", text="switch to safari")
+            # "switch to safari" is an instant open now (no model): words the planner takes.
+            await send(ws, "input.text.append", text="bring safari up for me")
             async with asyncio.timeout(10):
                 while s.job is None:
                     await asyncio.sleep(0.01)

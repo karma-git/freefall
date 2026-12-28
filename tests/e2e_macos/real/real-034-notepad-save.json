@@ -1,0 +1,39 @@
+{
+  "id": "real-034-notepad-save",
+  "goal": "Write Meeting at 3pm in Notepad and save it as meeting.txt in my Documents folder",
+  "app": "Notepad",
+  "tags": [
+    "notepad",
+    "real",
+    "multi-step"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "public issue #2404: Background type does nothing in Windows 11 Notepad",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/Documents/meeting.txt"
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_contains": {
+      "path": "~/Documents/meeting.txt",
+      "text": "Meeting at 3pm"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/Documents/meeting.txt",
+        "text": "Meeting at 3pm"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

@@ -1,0 +1,73 @@
+{
+  "id": "real-119-tab-through-form",
+  "goal": "set the theme to Dark, tick the newsletter box and save",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation",
+    "multi-step",
+    "video-review",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "keyboard first (v0.4.0): Tab order through a form: Space ticks a box, arrows pick in a menu, Return saves",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/prefs.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/prefs",
+          "text": "theme=dark"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/E2E/site-marks/prefs",
+          "text": "newsletter=on"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/prefs",
+        "text": "display_name=Sam\nnewsletter=on\ntheme=dark\n"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

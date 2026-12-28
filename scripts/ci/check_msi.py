@@ -39,6 +39,7 @@ UPGRADE_CODE = "{8CE23E8A-4ACA-422D-93C7-FC73103F1D20}"
 REQUIRED_FILES = (
     "freefall.cmd",
     "freefall-brain.cmd",
+    "bin\\freefall.exe",
     "bin\\freefall-brain.cmd",
     "bin\\freefall-windows.exe",
     "brain\\python\\python.exe",

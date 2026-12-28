@@ -2,6 +2,7 @@
 //! of the target's top-level windows with one cache request (control view,
 //! subtree), then `uia::to_ax`. Field values are read afterwards for plain
 //! text fields only; a password field, and anything under one, is never read.
+//! What is scrolled or collapsed out of view is not kept (`uia::read_subtree`).
 //!
 //! A Store app is read from its CoreWindow (winlist::owner), never from the
 //! frame host that draws every Store app.
@@ -23,9 +24,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
     UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
     UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsDialogPropertyId,
-    UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId,
-    UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
+    UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
 };
 use windows::core::BSTR;
 
@@ -48,11 +49,8 @@ const _: () = {
     assert!(UIA_IsDialogPropertyId.0 == property::IS_DIALOG);
     assert!(UIA_HasKeyboardFocusPropertyId.0 == property::HAS_KEYBOARD_FOCUS);
     assert!(UIA_NativeWindowHandlePropertyId.0 == property::NATIVE_WINDOW_HANDLE);
+    assert!(UIA_IsOffscreenPropertyId.0 == property::IS_OFFSCREEN);
 };
-
-/// Bounds of one read, so a huge app cannot stall the session.
-const MAX_NODES: usize = 3000;
-const MAX_DEPTH: usize = 40;
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |e| format!("uia: {what}: {e}")
@@ -66,6 +64,58 @@ unsafe fn cached_bool(e: &IUIAutomationElement, id: i32) -> bool {
         .ok()
         .and_then(|v| bool::try_from(&v).ok())
         .unwrap_or(false)
+}
+
+/// A cached element of the target, as `uia::read_subtree` walks it, with
+/// the target's focus window (`input::focus_window`, 0 when unknown).
+struct CachedElement(IUIAutomationElement, isize);
+
+impl uia::Cached for CachedElement {
+    fn has_focus(&self) -> bool {
+        // SAFETY: a cached read on an element from this thread's UIA client.
+        let (focus, hwnd) = unsafe {
+            (
+                self.0.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
+                self.0.CachedNativeWindowHandle().map(|h| h.0 as isize).unwrap_or(0),
+            )
+        };
+        focus || (self.1 != 0 && hwnd == self.1)
+    }
+
+    fn is_offscreen(&self) -> Option<bool> {
+        // SAFETY: a cached read on an element from this thread's UIA client.
+        unsafe { self.0.CachedIsOffscreen() }.ok().map(|b| b.as_bool())
+    }
+
+    fn is_password(&self) -> bool {
+        // SAFETY: as above.
+        unsafe { self.0.CachedIsPassword() }
+            .map(|b| b.as_bool())
+            .unwrap_or(true) // unknown: treat as secret
+    }
+
+    fn rect(&self) -> [i64; 4] {
+        // SAFETY: as above.
+        let r = unsafe { self.0.CachedBoundingRectangle() }.unwrap_or_default();
+        [
+            r.left as i64,
+            r.top as i64,
+            (r.right - r.left) as i64,
+            (r.bottom - r.top) as i64,
+        ]
+    }
+
+    fn children(&self) -> impl Iterator<Item = Self> {
+        // SAFETY: as above; the list is the element's cached children.
+        let list = unsafe { self.0.GetCachedChildren() }.ok();
+        let n = list.as_ref().and_then(|l| unsafe { l.Length() }.ok()).unwrap_or(0);
+        let focus = self.1;
+        (0..n).filter_map(move |i| {
+            unsafe { list.as_ref()?.GetElement(i) }
+                .ok()
+                .map(|c| CachedElement(c, focus))
+        })
+    }
 }
 
 pub struct WinAx {
@@ -107,12 +157,12 @@ impl WinAx {
     }
 
     /// One cached element to the pure struct; its value read only when allowed.
-    fn read(&mut self, e: &IUIAutomationElement, under_password: bool, depth: usize) -> Result<UiaElement, String> {
+    fn read(&mut self, e: &CachedElement, under_password: bool) -> UiaElement {
+        let (is_password, rect) = (uia::Cached::is_password(e), uia::Cached::rect(e));
+        let e = &e.0;
         // SAFETY: cached reads on an element from this thread's UIA client.
         unsafe {
             let control_type = e.CachedControlType().map(|c| c.0).unwrap_or(0); // unknown: "group", never listed as a control
-            let is_password = e.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true); // unknown: treat as secret
-            let r = e.CachedBoundingRectangle().unwrap_or_default();
             let mut out = UiaElement {
                 handle: self.store.len(),
                 control_type,
@@ -128,12 +178,7 @@ impl WinAx {
                 is_dialog: cached_bool(e, property::IS_DIALOG),
                 is_modal: cached_bool(e, property::WINDOW_IS_MODAL),
                 // Screen rect for now; mapped to frame pixels by `tree`.
-                rect: [
-                    r.left as i64,
-                    r.top as i64,
-                    (r.right - r.left) as i64,
-                    (r.bottom - r.top) as i64,
-                ],
+                rect,
                 ..Default::default()
             };
             self.store.push(e.clone());
@@ -143,22 +188,7 @@ impl WinAx {
             {
                 out.value = Some(uia::clip_value(&v.to_string()));
             }
-            if depth < MAX_DEPTH
-                && self.store.len() < MAX_NODES
-                && let Ok(children) = e.GetCachedChildren()
-            {
-                let n = children.Length().unwrap_or(0);
-                for i in 0..n {
-                    if self.store.len() >= MAX_NODES {
-                        break;
-                    }
-                    if let Ok(c) = children.GetElement(i) {
-                        let child = self.read(&c, under_password || is_password, depth + 1)?;
-                        out.children.push(child);
-                    }
-                }
-            }
-            Ok(out)
+            out
         }
     }
 
@@ -207,6 +237,10 @@ impl Accessibility for WinAx {
         }
         // Only the target's own top-level windows: no other process is read.
         // File Explorer's desktop and taskbars are left out (winlist::ax_windows).
+        let mut budget = uia::Budget::default();
+        // Keys in Background go to the target's focus window even while
+        // another app is in front (UIA then reports no keyboard focus).
+        let focus = super::input::focus_window(target).map(|h| h.0 as isize).unwrap_or(0);
         let windows = probe::windows();
         let classes: Vec<(isize, String)> = winlist::paint_order(&windows, target)
             .into_iter()
@@ -226,16 +260,15 @@ impl Accessibility for WinAx {
                 Ok(r) => r,
                 Err(_) => continue, // closed between the list and the read
             };
-            let mut e = self.read(&root, false, 0)?;
-            map_rects(&mut e, region, frame);
-            self.last.push(e);
-        }
-        // Keys in Background go to the target's focus window even while
-        // another app is in front (UIA then reports no keyboard focus).
-        if let Ok(h) = super::input::focus_window(target) {
-            for e in &mut self.last {
-                uia::mark_focus_window(e, h.0 as isize);
+            let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
+            let root = CachedElement(root, focus);
+            if let Some(mut e) = uia::read_subtree(&root, false, 0, None, &mut budget, &mut read) {
+                map_rects(&mut e, region, frame);
+                self.last.push(e);
             }
+        }
+        for e in &mut self.last {
+            uia::mark_focus_window(e, focus);
         }
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())

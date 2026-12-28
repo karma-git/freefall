@@ -11,6 +11,7 @@ pub mod probe;
 use freefall_client_core::backend::Backends;
 use freefall_client_core::privacy::TargetBinding;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoIncrementMTAUsage, CoInitializeEx};
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
 use crate::winlist;
@@ -35,6 +36,40 @@ pub fn init() -> Result<(), String> {
         let _ = CoIncrementMTAUsage();
     }
     Ok(())
+}
+
+/// False only where Windows records "Deny" for a privacy consent
+/// (CapabilityAccessManager's ConsentStore): for the whole PC, for this
+/// user, or for this user's desktop (non-packaged) apps. A missing or
+/// unreadable value is Windows' default, which allows.
+pub fn consent_allows(capability: &str) -> bool {
+    let base =
+        format!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\{capability}");
+    let read = |root: HKEY, key: &str| -> Option<String> {
+        let key: Vec<u16> = key.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut buf = [0u16; 32];
+        let mut len = (buf.len() * 2) as u32;
+        // SAFETY: a NUL-terminated key name and a buffer of `len` bytes.
+        unsafe {
+            RegGetValueW(
+                root,
+                windows::core::PCWSTR(key.as_ptr()),
+                windows::core::w!("Value"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut len),
+            )
+        }
+        .ok()
+        .ok()?;
+        let n = (len as usize / 2).saturating_sub(1).min(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n]))
+    };
+    let denied = |v: Option<String>| v.is_some_and(|v| v.trim().eq_ignore_ascii_case("Deny"));
+    !(denied(read(HKEY_LOCAL_MACHINE, &base))
+        || denied(read(HKEY_CURRENT_USER, &base))
+        || denied(read(HKEY_CURRENT_USER, &format!("{base}\\NonPackaged"))))
 }
 
 /// The app instance for `--private NAME`: the process of the topmost visible

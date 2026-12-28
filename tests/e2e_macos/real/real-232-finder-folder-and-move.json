@@ -1,0 +1,59 @@
+{
+  "id": "real-232-finder-folder-and-move",
+  "goal": "make a folder called Taxes 2026 in Documents and put invoice.pdf in it",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/Documents/Taxes 2026"
+        }
+      },
+      {
+        "write_file": {
+          "path": "~/Documents/invoice.pdf",
+          "text": "invoice\n"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_exists": {
+          "path": "~/Documents/Taxes 2026/invoice.pdf"
+        }
+      },
+      {
+        "file_absent": {
+          "path": "~/Documents/invoice.pdf"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Taxes 2026"
+      }
+    },
+    {
+      "move": {
+        "src": "~/Documents/invoice.pdf",
+        "dst": "~/Documents/Taxes 2026/invoice.pdf"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

@@ -1,0 +1,39 @@
+{
+  "id": "real-013-grand-canyon-3d",
+  "goal": "Show me the Grand Canyon in 3D in Maps",
+  "app": "Maps",
+  "tags": [
+    "maps",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "public video review, Dec 2026: \"Show me the Grand Canyon in 3D\" failed four tries",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_title": {
+      "app": "Maps",
+      "contains": "Grand Canyon"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Maps"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Maps",
+        "title": "Grand Canyon"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

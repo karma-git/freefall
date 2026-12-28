@@ -154,6 +154,8 @@ def test_a_live_tool_call_delivered_again_runs_once():
     agent.repeated_calls = 0
     agent.trace = []
     agent.heard_stop, agent._barged = False, set()
+    agent.echo_turn, agent._echoed, agent._tool_start = False, set(), {}
+    agent._due, agent._after_echo = [], False  # no speech waits for its transcript
 
     class S:
         class clock:
@@ -163,7 +165,7 @@ def test_a_live_tool_call_delivered_again_runs_once():
 
     agent.s = S()
 
-    async def tool(ev):
+    async def tool(ev, due=None):
         ran.append(ev.call_id)
         await agent._reply(ev, {"ok": True, "n": len(ran)})
 

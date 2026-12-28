@@ -73,7 +73,7 @@ import Testing
         #expect(ShortcutRules.conflict(Shortcut("control+escape")!)?.message.contains("Esc twice") == true)
         #expect(ShortcutRules.conflict(Shortcut("k")!)?.blocking == true)
         #expect(ShortcutRules.conflict(Shortcut("shift+k")!)?.blocking == true)
-        #expect(ShortcutRules.allowed(Shortcut(keyCode: 105, modifiers: [])))  // F13: function keys need no modifier
+        #expect(ShortcutRules.allowed(Shortcut(keyCode: 105, modifiers: [])))  // a function key needs no modifier
         #expect(Shortcut(keyCode: 105, modifiers: []).display == "F13")
     }
 

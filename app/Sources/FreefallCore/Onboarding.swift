@@ -9,10 +9,11 @@ import Foundation
 /// Two pages are gates that Skip never passes:
 /// - `share`: the disclosure (what is sent, and to whom). Nothing moves past
 ///   it until the consent covers every company that would receive data.
-/// - `permissions`: Accessibility, Screen Recording, Microphone. Continue works
-///   without a grant, because macOS cannot be forced and each one can be
-///   turned on later. When all three are already allowed it is passed over
-///   (counted as shown): finished setup is never asked again.
+/// - `permissions`: Accessibility, Screen Recording, Microphone, and Input
+///   Monitoring, which only Drive and Live need (`OnboardingPermission`).
+///   Continue works without a grant, because macOS cannot be forced and each
+///   one can be turned on later. When every needed one is already allowed it
+///   is passed over (counted as shown): finished setup is never asked again.
 /// The only thing that may send a frame (the dry run on your own screen on
 /// the practice page) comes after both, and needs the consent at that moment.
 public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
@@ -82,7 +83,7 @@ public struct OnboardingFlow: Equatable, Sendable {
         /// The accepted consent covers everyone who would receive data now
         /// (`AppState.disclosureAccepted`).
         public var consentCovered: Bool
-        /// Accessibility, Screen Recording and Microphone are all allowed now.
+        /// Every needed permission is allowed now (`OnboardingPermission.allNeededGranted`).
         public var permissionsGranted: Bool
         public init(consentCovered: Bool, permissionsGranted: Bool = false) {
             self.consentCovered = consentCovered
@@ -224,14 +225,38 @@ public struct OnboardingFlow: Equatable, Sendable {
     }
 }
 
+/// The rows of the permissions page, in page order.
+public enum OnboardingPermission: Int, CaseIterable, Sendable {
+    case accessibility, screenRecording, microphone, inputMonitoring
+
+    /// Input Monitoring is the listen-only tap that stops Drive and Live the
+    /// moment you touch the mouse or keyboard: they refuse to start without
+    /// it (public #2862, #2379). Background, Guide and dry runs work without it.
+    public var onlyForDriveAndLive: Bool { self == .inputMonitoring }
+
+    /// The rows that count as needed: all four once Drive or Live is in
+    /// use, else every row but Input Monitoring.
+    public static func needed(driveOrLive: Bool) -> [OnboardingPermission] {
+        allCases.filter { driveOrLive || !$0.onlyForDriveAndLive }
+    }
+
+    /// Every needed row is allowed (`granted` in page order, one per case).
+    public static func allNeededGranted(_ granted: [Bool], driveOrLive: Bool) -> Bool {
+        needed(driveOrLive: driveOrLive).allSatisfy { $0.rawValue < granted.count && granted[$0.rawValue] }
+    }
+}
+
 /// The permissions page: allowed ones fold into one line, the first missing
 /// one is open with its button, the rest wait below it.
 public enum PermissionFocus: Equatable, Sendable {
     case done, current, waiting
 
-    /// One row per permission, in page order (Accessibility, Screen Recording, Microphone).
-    public static func rows(_ granted: [Bool]) -> [PermissionFocus] {
-        let first = granted.firstIndex(of: false)
+    /// One row per permission, in page order (Accessibility, Screen
+    /// Recording, Microphone, Input Monitoring). A row in `optional` (not
+    /// needed now) is opened only once every needed one is allowed.
+    public static func rows(_ granted: [Bool], optional: Set<Int> = []) -> [PermissionFocus] {
+        let missing = granted.indices.filter { !granted[$0] }
+        let first = missing.first { !optional.contains($0) } ?? missing.first
         return granted.indices.map { i in granted[i] ? .done : (i == first ? .current : .waiting) }
     }
 }

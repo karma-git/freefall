@@ -1,0 +1,50 @@
+{
+  "id": "real-030-open-github",
+  "goal": "open github",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "open-app"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "public issue #832: \"open XXX\" fails instead of falling back to the browser",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "safari_url": {
+          "contains": "github.com"
+        }
+      },
+      {
+        "browser_url": {
+          "app": "Google Chrome",
+          "contains": "github.com"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://github.com/"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "github",
+      "role": "AXTextField"
+    }
+  ]
+}

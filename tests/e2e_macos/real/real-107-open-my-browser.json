@@ -1,0 +1,38 @@
+{
+  "id": "real-107-open-my-browser",
+  "goal": "open my browser",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): a kind of app: the base image has one browser",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Safari"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Safari"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

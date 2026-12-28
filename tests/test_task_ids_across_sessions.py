@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from test_server import send, until
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
+from freefall import __version__
 from freefall.config import Config
 from freefall.server import Hub
 from freefall.tasks import TaskStore
@@ -47,7 +48,7 @@ class _Writer:
 async def control(hub, **req):
     """One MCP control request, as the bridge sends it over the brain's socket."""
     reader = asyncio.StreamReader()
-    reader.feed_data(json.dumps(req).encode() + b"\n")
+    reader.feed_data(json.dumps({**req, "token": hub.control_token}).encode() + b"\n")
     reader.feed_eof()
     w = _Writer()
     await hub.control(reader, w)
@@ -60,7 +61,7 @@ async def app_session(hub, tmp, name):
     before = set(hub.sessions)
     async with ws_connection(hub.websocket, f"{tmp}/{name}") as ws:
         await send(ws, "session.create", mode="dry-run", modes=["dry-run"], **owner_fields())
-        await until(ws, "session.created", brain="freefall/0.2")
+        await until(ws, "session.created", brain=f"freefall/{__version__}")
         (s,) = set(hub.sessions) - before
         yield ws, s
     for _ in range(100):  # the brain drops the session when the socket closes

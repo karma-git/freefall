@@ -1,0 +1,44 @@
+{
+  "id": "real-039-dock-left",
+  "goal": "move the Dock to the left side of the screen",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "com.apple.dock",
+          "key": "orientation",
+          "type": "string",
+          "value": "bottom"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "com.apple.dock",
+      "key": "orientation",
+      "value": "left"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "com.apple.dock",
+        "key": "orientation",
+        "type": "string",
+        "value": "left"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

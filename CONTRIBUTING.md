@@ -108,7 +108,7 @@ cargo commands). It stops at the first problem:
 | Lint | `make ci-lint` | `ruff check`, `ruff format --check`, `cargo fmt --check`; mypy prints its error count (report only for now) |
 | Schema | `make ci-schema` | the protocol schema is valid, its examples validate, the brain's frames match it |
 | Python | `make ci-python` | every test, with line coverage at or above the floor in the Makefile (macOS) |
-| Rust | `make ci-rust` | `cargo clippy -D warnings` (also for the Windows backends), every client test |
+| Rust | `make ci-rust` | `cargo clippy -D warnings` (also for the Windows backends), every client test, the deny patterns' timing guard (full set; `BACKTRACKING=pr` for the shorter pull request set, docs/ci.md) |
 | Swift | `make ci-swift` | `swift build` and `swift test` (macOS only) |
 | Security | `make ci-security` | gitleaks on the full history; pip-audit on every pin and lock; cargo-deny (advisories, licenses, crates.io only); actionlint, zizmor and the workflow policy; the leak scan |
 

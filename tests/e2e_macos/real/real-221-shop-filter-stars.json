@@ -1,0 +1,48 @@
+{
+  "id": "real-221-shop-filter-stars",
+  "goal": "show only the ones rated 4 stars and up",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://www.amazon.com/s?k=usb-c+cable"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 6
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "amazon.",
+        "p_72"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.amazon.com/s?k=usb-c+cable&rh=p_72%3A1248879011"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

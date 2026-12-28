@@ -4,7 +4,13 @@
     python3 scripts/latency_bench.py --baseline v0.3.1 --check    # exit 0 when that baseline is recorded
     python3 scripts/latency_bench.py --compare v0.3.1             # measure this checkout, compare
     python3 scripts/latency_bench.py --compare v0.3.1 --check     # exit 0 only when this checkout is faster
+    python3 scripts/latency_bench.py --compare v0.3.1 --alternate 6 [--check]
+                                    # v0.3.1 and this checkout in turns, one session
+                                    # --check: faster in all rounds but one, by more than
+                                    # v0.3.1 differs from itself between rounds
     python3 scripts/latency_bench.py --parts [--check]            # the per-part rows and their winners
+                                    # --check: every part has 2+ measured approaches and a
+                                    # winner; an empty or "pending..." winner is not one
 
 A thin driver over scripts/bench_speed.py: the same simulator for every
 checkout (this checkout's harness, the measured checkout's brain), so a
@@ -30,6 +36,7 @@ the project venv (.venv, `make venv`).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -256,7 +263,9 @@ def part_numbers(name: str, result: dict) -> dict:
     return {**{k: s["parts"].get(k) or s.get(k) for k in spec["keys"]}, "accuracy": s["success"]}
 
 
-def record(ref: str, runs: int, port: int) -> Path:
+@contextlib.contextmanager
+def ref_tree(ref: str):
+    """A detached worktree of REF's dev commit under .scratch, removed after."""
     commit = resolve(ref)
     wt = ROOT / ".scratch" / f"ref-{ref}"
     if wt.exists():
@@ -267,9 +276,14 @@ def record(ref: str, runs: int, port: int) -> Path:
         head = subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         if head.strip() != commit:
             raise SystemExit(f"{wt} is at {head.strip()}, not {commit}")
-        raw = measure(wt / "src", f"lat-{ref}", runs, port)
+        yield commit, wt
     finally:
         git("worktree", "remove", "--force", str(wt))  # the one this call just added
+
+
+def record(ref: str, runs: int, port: int) -> Path:
+    with ref_tree(ref) as (commit, wt):
+        raw = measure(wt / "src", f"lat-{ref}", runs, port)
     RUNS.mkdir(parents=True, exist_ok=True)
     out = RUNS / f"{ref}.json"
     data = file_for(ref, commit, raw, runs)
@@ -359,6 +373,84 @@ def faster(base: dict, head: dict) -> list[str]:
     return out
 
 
+def pooled(raws: list[dict]) -> dict:
+    """One raw measure() result from several: every run of every round."""
+    out: dict = {}
+    for kind in ("loop", "launch"):
+        results: dict = {}
+        for r in raws:
+            for task, runs in r[kind]["results"].items():
+                results.setdefault(task, []).extend(runs)
+        out[kind] = {**raws[0][kind], "results": results}
+    return out
+
+
+def alternate_verdict(data: dict) -> dict:
+    """The --alternate gate: what faster() asks of the pooled runs, and the
+    lead must be bigger than the noise. This checkout must have the lower
+    step p50 in every round, or in all rounds but one, and its pooled step
+    p50 lead must be larger than the spread (max minus min) of REF's own
+    per-round step p50s. A lead smaller than that spread is what REF
+    differs from itself by between rounds."""
+    ref_rounds = [r["step_ms"]["p50"] for r in data["per_round"]["ref"]]
+    head_rounds = [r["step_ms"]["p50"] for r in data["per_round"]["head"]]
+    rounds = len(ref_rounds)
+    wins = sum(1 for r, h in zip(ref_rounds, head_rounds) if r is not None and h is not None and h < r)
+    b = data["pooled"]["ref"]["summary"]["step_ms"]["p50"]
+    h = data["pooled"]["head"]["summary"]["step_ms"]["p50"]
+    gap = None if b is None or h is None else b - h
+    known = [r for r in ref_rounds if r is not None]
+    spread = max(known) - min(known) if known else None
+    gaps = faster(data["pooled"]["ref"], data["pooled"]["head"])
+    if wins < rounds - 1:
+        gaps.append(f"per step p50: this checkout is faster in {wins} of {rounds} rounds, want {rounds - 1} or more")
+    if gap is None or spread is None or not gap > spread:
+        gaps.append(
+            f"per step p50: the pooled lead {fmt(gap)} ms is not larger than the spread "
+            f"of {data['ref']}'s round p50s, {fmt(spread)} ms"
+        )
+    return {"gaps": gaps, "gap_ms": gap, "spread_ms": spread, "rounds_faster": wins, "rounds": rounds}
+
+
+def alternate(ref: str, rounds: int, runs: int, port: int) -> dict:
+    """REF and this checkout measured in turns in one session, ABBA order
+    (REF first in even rounds, this checkout first in odd ones), so drift
+    on the machine (load, heat, a backup starting) falls on both alike.
+    Every round is kept; the verdict uses all runs of each side."""
+    head_commit = git("rev-parse", "HEAD")
+    dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
+    sides: dict = {"ref": [], "head": []}
+    order_log = []
+    with ref_tree(ref) as (ref_commit, wt):
+        srcs = {"ref": wt / "src", "head": ROOT / "src"}
+        for i in range(rounds):
+            order = ("ref", "head") if i % 2 == 0 else ("head", "ref")
+            for side in order:
+                print(f"round {i + 1}/{rounds}: {ref if side == 'ref' else 'this checkout'}", flush=True)
+                raw = measure(srcs[side], f"alt-{side}-{i}", runs, port)
+                sides[side].append(raw)
+                order_log.append({"round": i + 1, "side": side, "date": raw["loop"]["date"]})
+    base = file_for(ref, ref_commit, pooled(sides["ref"]), runs * rounds)
+    head = file_for("HEAD", head_commit, pooled(sides["head"]), runs * rounds)
+    head["dirty"] = dirty
+    for d in (base, head):
+        d.pop("raw")  # the rounds below hold every run
+    return {
+        **LABEL,
+        "command": f"python3 scripts/latency_bench.py --compare {ref} --alternate {rounds} --runs {runs}",
+        "ref": ref,
+        "ref_commit": ref_commit,
+        "head_commit": head_commit,
+        "dirty": dirty,
+        "rounds": rounds,
+        "runs_per_round": runs,
+        "order": order_log,
+        "pooled": {"ref": base, "head": head},
+        "per_round": {side: [summarize(r["loop"], r["launch"]) for r in sides[side]] for side in ("ref", "head")},
+        "raw": sides,
+    }
+
+
 def parts_rows() -> dict:
     return json.loads(PARTS_FILE.read_text(encoding="utf-8")) if PARTS_FILE.exists() else {"parts": []}
 
@@ -371,8 +463,12 @@ def parts_problems(reg: dict) -> list[str]:
         measured = [a for a in p.get("approaches", []) if a.get("p50_ms") is not None]
         if len(measured) < 2:
             out.append(f"{p['part']}: {len(measured)} approach(es) measured, want 2 or more")
-        if not p.get("winner"):
+        winner = str(p.get("winner") or "").strip()
+        if not winner:
             out.append(f"{p['part']}: no winner yet")
+        elif winner.lower().startswith("pending"):
+            # A placeholder such as "pending VM run" is not a measured winner.
+            out.append(f"{p['part']}: no winner yet (the winner says {winner!r})")
     return out
 
 
@@ -384,13 +480,34 @@ def main() -> int:
     mode.add_argument("--parts", action="store_true", help="the per-part rows (benchmarks/latency/parts.json)")
     mode.add_argument("--part", choices=sorted(PARTS), help="run one part's isolated harness on this checkout")
     ap.add_argument("--check", action="store_true", help="exit 1 when the check fails, without measuring a baseline")
-    ap.add_argument("--runs", type=int, default=RUNS_PER_TASK)
+    ap.add_argument(
+        "--runs",
+        type=int,
+        default=None,
+        help=f"runs per task (default {RUNS_PER_TASK}; per round with --alternate: {RUNS_PER_TASK // 4})",
+    )
+    ap.add_argument(
+        "--alternate",
+        type=int,
+        metavar="ROUNDS",
+        help="with --compare: measure REF and this checkout in turns, ROUNDS times each, in one session "
+        "(every round recorded under benchmarks/latency/)",
+    )
     ap.add_argument("--port", type=int, default=8795)
     ap.add_argument(
         "--scenario",
         help="with --part answer-card: another bench_speed.py scenario (answer-long: a real-length answer)",
     )
     args = ap.parse_args()
+    if args.alternate is not None and not args.compare:
+        ap.error("--alternate goes with --compare REF")
+    if args.alternate is not None and args.alternate < 2:
+        ap.error("--alternate needs 2 rounds or more")
+    if args.runs is None:
+        args.runs = RUNS_PER_TASK // 4 if args.alternate else RUNS_PER_TASK
+
+    if args.alternate:
+        return compare_alternate(args)
 
     if args.part:
         spec = PARTS[args.part]
@@ -463,6 +580,39 @@ def main() -> int:
     for g in gaps:
         print(f"not yet: {g}")
     print("compare check: " + ("FAIL" if gaps else "PASS"))
+    return 1 if args.check and gaps else 0
+
+
+def compare_alternate(args) -> int:
+    data = alternate(args.compare, args.alternate, args.runs, args.port)
+    verdict = alternate_verdict(data)
+    data["verdict"] = {**verdict, "pass": not verdict["gaps"]}
+    RUNS.mkdir(parents=True, exist_ok=True)
+    out = RUNS / f"alternate-{args.compare}-{data['head_commit'][:12]}.json"
+    out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    base, head = data["pooled"]["ref"], data["pooled"]["head"]
+    print(
+        f"{args.compare} = dev {data['ref_commit']}; this checkout = {data['head_commit']}"
+        + (" (with local changes)" if data["dirty"] else "")
+    )
+    print(f"{args.alternate} rounds of {args.runs} runs per task each, in turns (ABBA), one session")
+    print("Simulator runs, stub model and decider at fixed waits: Freefall's own time, not model speed.")
+    print(table(base, head, (args.compare, "this checkout")))
+    print("| round | first | " + args.compare + " step p50 | this checkout step p50 |\n|---:|---|---:|---:|")
+    for i in range(args.alternate):
+        first = data["order"][2 * i]["side"]
+        r, h = data["per_round"]["ref"][i]["step_ms"]["p50"], data["per_round"]["head"][i]["step_ms"]["p50"]
+        print(f"| {i + 1} | {args.compare if first == 'ref' else 'this checkout'} | {fmt(r)} | {fmt(h)} |")
+    print(f"recorded: {out.relative_to(ROOT)}")
+    gaps = verdict["gaps"]
+    for g in gaps:
+        print(f"not yet: {g}")
+    print(
+        "compare check: "
+        + ("FAIL" if gaps else "PASS")
+        + f" (pooled step p50 lead {fmt(verdict['gap_ms'])} ms, spread of {args.compare}'s round p50s "
+        + f"{fmt(verdict['spread_ms'])} ms, faster in {verdict['rounds_faster']} of {verdict['rounds']} rounds)"
+    )
     return 1 if args.check and gaps else 0
 
 

@@ -205,3 +205,41 @@ def test_no_speech_empty_busy_and_too_long_fit(monkeypatch):
     assert messages[2] == "Over 120 s. Say it in parts."
     assert all(0 < len(m) <= LIMIT for m in messages), messages
     assert len("Still transcribing, try again") <= LIMIT  # audio_busy (test_issue264_ptt)
+
+
+@pytest.mark.parametrize("source", ["at-release", "during-pause", "on-device"])
+def test_incomplete_spoken_open_asks_for_destination_and_accepts_next_request(source):
+    from unittest.mock import AsyncMock
+
+    async def run():
+        s = Session(Config(stt="fake:Open the.", provider="fake:scripted", decider="local"))
+        s.start = AsyncMock()
+        s.emit = AsyncMock()
+        try:
+            if source == "on-device":
+                await s.heard("Open an…")
+            elif source == "during-pause":
+                early = AsyncMock()
+                early.take.return_value = "Open!"
+                await s.listen(VOICED, early)
+            else:
+                await s.listen(VOICED)
+            s.start.assert_not_awaited()
+            s.emit.assert_awaited_once_with("error", code="audio", message="What would you like to open?")
+            s.cfg.stt = "fake:Open Calculator"
+            await s.listen(VOICED)
+            s.start.assert_awaited_once_with("Open Calculator", user=True)
+        finally:
+            await s.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("text", ["open", "Open.", "OPEN THE", "open  an?", "Open the…"])
+def test_cut_off_open_is_only_open_with_no_destination(text):
+    assert session_mod.cut_off_open(text)
+
+
+@pytest.mark.parametrize("text", ["Open Calculator", "open the Downloads folder", "opener", "reopen", "open it"])
+def test_a_named_destination_is_a_request(text):
+    assert not session_mod.cut_off_open(text)

@@ -38,6 +38,7 @@ async def session():
         ("junk", "error: refused by the app"),
     ],
 )
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_a_click_reports_what_the_app_said(reply, status):
     async def run():
         async with session() as s:
@@ -52,6 +53,7 @@ def test_a_click_reports_what_the_app_said(reply, status):
     assert out == [f"click 10 10 ({status})"]
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_an_unacknowledged_click_stops_the_run_and_says_it_may_have_run():
     async def run():
         async with session() as s:

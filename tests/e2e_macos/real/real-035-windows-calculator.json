@@ -1,0 +1,44 @@
+{
+  "id": "real-035-windows-calculator",
+  "goal": "open Calculator and add 2 and 2",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "keyboard"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the request list for v0.4.0: the Calculator sum on Windows",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "check": {
+    "ax_value": {
+      "app": "Calculator",
+      "text": "Display is 4"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "Calculator",
+        "text": "Display is 4"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

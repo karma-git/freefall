@@ -20,6 +20,24 @@ _PROGRAM = re.compile(
 )
 # Never infer a web address from an absolute path or an application suffix.
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I | re.ASCII)
+APP_NAMES_LIKE_HOSTS = frozenset({"zoom.us", "draw.io", "battle.net"})
+# Real top-level domains that are mostly file extensions. A planner may read
+# "invoice.zip", "main.py" or "main.tf" off the screen: a name of one dot with
+# one of these stays a name, never a site someone else owns. A host with more
+# labels ("news.example.py") is still a site. Endings that are mostly sites
+# (.ai, .in, .pro, .st, .tk, .ac, .cr: "claude.ai") are not here; a name with
+# one of them stays a file only with a file app in front (FILE_APPS).
+FILE_LIKE_TLDS = frozenset(
+    {"am", "bz", "cc", "java", "mk", "ml", "mm", "mov", "pl", "pm", "ps", "py", "rs", "sc", "sh", "so", "tf", "zip"}
+)
+# Apps in front that make a one-dot name a file ("logo.ai" in Finder).
+FILE_APPS = frozenset(
+    {
+        "finder", "xcode", "visual studio code", "code", "cursor", "windsurf", "zed", "nova", "bbedit",
+        "sublime text", "textedit", "file explorer", "explorer", "files", "nautilus", "dolphin",
+    }
+)  # fmt: skip
+MAX_LINK_CHARS = 200  # the Mac app's limit for a link (OpenTarget.linkURL)
 REFUSED = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft"
 PATH_REFUSED = "open_path_refused: open a folder on this computer, not a program, a network share or a device"
 INVALID = "open_invalid_url: check the address and encode spaces as %20"
@@ -37,12 +55,38 @@ def instant_link(name: str) -> str | None:
     # Preserve bundle identifiers and common local names such as Notes.app.
     local = domain.lower().startswith(("com.", "org.", "net.", "io.")) and domain.count(".") >= 2
     local |= domain.lower().endswith((".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx"))
+    # Apps whose own name is a host: zoom.us.app is the Zoom app.
+    local |= domain.lower() in APP_NAMES_LIKE_HOSTS
     real = domain.rpartition(".")[2].lower() in TLDS
     if not local and real and _DOMAIN.fullmatch(domain) and (not port or port.isdecimal()):
         return "https://" + name
     if SCHEME.match(name):
         return name
     return None
+
+
+def planner_link(name: str, front: str | None = None) -> str | None:
+    """The https link a planner's `open "name"` means, else None.
+
+    The planner wrote `open "youtube.com"` and the client looked it up as an
+    app. Same rule as the instant path, and only a link the
+    client takes is returned. A name of one dot is a file, not a site, when
+    its ending is a file extension (FILE_LIKE_TLDS) or a file app is in
+    front (`front`, FILE_APPS). A path or a ~ name is never a link here.
+    """
+    name = name.strip()
+    link = instant_link(name)
+    if not link or not link.startswith("https://") or link == name:
+        return None
+    host = re.split(r"[/#?]", name, maxsplit=1)[0].partition(":")[0]
+    if host.count(".") == 1:
+        if host.rpartition(".")[2].lower() in FILE_LIKE_TLDS:
+            return None  # "main.tf", "invoice.zip"
+        if front and front.strip().casefold() in FILE_APPS:
+            return None  # "logo.ai" with Finder in front
+    if len(link) > MAX_LINK_CHARS or link_error(link):
+        return None
+    return link
 
 
 def link_error(name: str) -> str | None:

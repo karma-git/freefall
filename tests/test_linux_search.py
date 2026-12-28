@@ -148,3 +148,28 @@ def test_edit_content_restrictions(text):
     from freefall.server.dispatch import ordinary_edit
 
     assert not ordinary_edit(text)
+
+
+@pytest.mark.parametrize("guarded", [True, False])
+def test_task_confirmation_preserves_task_scope_and_guarded_click(monkeypatch, guarded):
+    from freefall.commands import parse_line
+    from freefall.decide.fake import FakeDecider
+    from freefall.server.dispatch import WireGate
+
+    as_brain_host(monkeypatch, "linux")
+
+    async def go():
+        caps = ["linux.task-confirm.v1"] if guarded else []
+        async with client("drive", drive_consent=True, platform="linux", capabilities=caps) as (ws, s):
+            gate = WireGate(s, FakeDecider({"risk": 0}))
+            line = "click 100 200"
+            reason = "This task will submit a form. Allow Freefall to do it?"
+            s.cmd_id = "fixture"
+            work = asyncio.create_task(gate.ask(parse_line(line), Verdict("confirm", reason)))
+            q = await until(ws, "confirm.request")
+            assert q["summary"] == (f"{line} ({reason})" if guarded else reason)
+            assert q["reason_code"] == "task_commit" and q["cmd_id"] == "fixture"
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert not await work
+
+    asyncio.run(go())

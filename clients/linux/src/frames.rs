@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn a_tiled_dma_buf_becomes_a_frame_through_the_gpu() {
-        // F02: a compositor that shares only tiled DMA-BUFs (public #967,
+        // A compositor that shares only tiled DMA-BUFs (public #967,
         // #1977). The CPU would read tiles as garbage rows; the GPU reads them.
         let (w, h) = (8usize, 4usize);
         let pixel = |x: usize, y: usize| [x as u8 * 10, y as u8 * 10, 7, 0xff];

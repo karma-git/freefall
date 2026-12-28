@@ -147,12 +147,16 @@ def test_windows_and_linux_fields_take_multi_line_text_when_nothing_sensitive_is
     for cmd, kw in [
         (line(text), {"targets": [row(body)], "screen": screen}),
         (line(text.replace("type ", "type #1 ", 1), body), {"screen": screen}),
-        (line(text), {"screen": screen}),  # focus unknown
-        (line(text), {}),  # no table at all
     ]:
         asked = []
         v = verdict(gate(p, asked=asked), cmd, **kw)
         assert v.action == "allow" and not v.force and asked == [], (cmd.raw, kw, v)
+    # With nothing naming the focus a line break may run a terminal line:
+    # it asks whatever the confirmations setting.
+    for kw in ({"screen": screen}, {}):
+        asked = []
+        v = verdict(gate(p, asked=asked), line(text), **kw)
+        assert v.force and len(asked) == 1, (kw, v, asked)
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

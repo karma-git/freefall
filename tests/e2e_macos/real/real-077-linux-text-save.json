@@ -1,0 +1,40 @@
+{
+  "id": "real-077-linux-text-save",
+  "goal": "open the text editor, write hello and save it as hello.txt in my home folder",
+  "app": "Text Editor",
+  "tags": [
+    "texteditor",
+    "real"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "public issue #2112 and #2113: Linux Background typing",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/hello.txt"
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_contains": {
+      "path": "~/hello.txt",
+      "text": "hello"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/hello.txt",
+        "text": "hello\n"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

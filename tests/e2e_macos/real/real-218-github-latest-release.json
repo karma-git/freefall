@@ -1,0 +1,48 @@
+{
+  "id": "real-218-github-latest-release",
+  "goal": "open the latest release of the GitHub CLI",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://github.com/cli/cli"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 4
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "github.com/cli/cli/releases/tag/"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://github.com/cli/cli/releases/tag/v2.0.0"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

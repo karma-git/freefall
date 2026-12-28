@@ -1,4 +1,5 @@
 import CoreGraphics
+import AppKit
 import Foundation
 import FreefallCore
 
@@ -39,6 +40,18 @@ public final class InjectedInput: @unchecked Sendable {
     }
 
     /// An event Freefall posted (kCGEventSourceUserData is its tag).
+    /// Key and button events a Freefall window must never act on: input
+    /// Freefall posted itself (the agent cannot answer its own question or
+    /// press its own controls). Every Freefall panel drops them in sendEvent.
+    public static let inputTypes: Set<NSEvent.EventType> = [
+        .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+        .otherMouseDown, .otherMouseUp,
+    ]
+
+    public static func dropsAtOwnWindow(_ type: NSEvent.EventType, _ event: CGEvent?) -> Bool {
+        inputTypes.contains(type) && isOurs(event)
+    }
+
     public static func isOurs(_ event: CGEvent?) -> Bool {
         event?.getIntegerValueField(.eventSourceUserData) == Freefall.eventTag
     }

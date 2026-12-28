@@ -1,0 +1,73 @@
+{
+  "id": "real-072-calculatrice",
+  "goal": "Ouvre la calculatrice et calcule 12 fois 3",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "french",
+    "keyboard",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calculator"
+        }
+      }
+    ]
+  },
+  "check": {
+    "ax_value": {
+      "app": "Calculator",
+      "text": "36"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "Calculator",
+        "text": "36"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "ouvrir la calculatrice",
+      "check": {
+        "window_open": {
+          "app": "Calculator"
+        }
+      },
+      "named_by": [
+        "calculatrice",
+        "calculator"
+      ]
+    },
+    {
+      "name": "12 fois 3",
+      "check": {
+        "ax_value": {
+          "app": "Calculator",
+          "text": "36"
+        }
+      },
+      "named_by": [
+        "12",
+        "fois"
+      ]
+    }
+  ]
+}

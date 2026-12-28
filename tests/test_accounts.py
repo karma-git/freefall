@@ -18,6 +18,17 @@ from freefall.cli import agent_accounts_check
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="shell-script fakes and POSIX ownership checks")
 
 
+@pytest.fixture(autouse=True)
+def _ignore_real_installs(monkeypatch):
+    """Only folders under the test's home are searched: a real install on
+    this machine (/opt/homebrew/bin, the ChatGPT desktop app's codex-cli) is never found,
+    so never run, even when a fake fails its --version check."""
+    real = accounts.chatgpt._candidate_dirs
+    monkeypatch.setattr(
+        accounts.chatgpt, "_candidate_dirs", lambda home: [d for d in real(home) if d.startswith(str(home))]
+    )
+
+
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
     (tmp_path / ".local/bin").mkdir(parents=True)

@@ -1,0 +1,54 @@
+{
+  "id": "real-053-recipe-to-note",
+  "goal": "Copy the ingredients of the pancake recipe on this page into a new note called Pancakes",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: multi-step browser tasks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Safari"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 1
+        }
+      },
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/recipes.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "note_exists": {
+      "title": "Pancakes",
+      "contains": "flour"
+    }
+  },
+  "oracle": [
+    {
+      "note_create": {
+        "title": "Pancakes",
+        "body": "2 eggs, 200 g flour, 300 ml milk."
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

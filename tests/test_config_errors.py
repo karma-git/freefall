@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -32,6 +33,8 @@ def test_doctor_reports_explicit_config_errors_before_checking_permissions(kind,
 
 def test_explicit_config_expands_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    if sys.platform == "win32":
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.delenv("FREEFALL_MAX_TURNS", raising=False)
     (tmp_path / "freefall-test.toml").write_text("max_turns = 29\n", encoding="utf-8")
     assert config.load_config("~/freefall-test.toml").max_turns == 29

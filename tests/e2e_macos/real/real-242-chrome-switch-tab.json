@@ -1,0 +1,75 @@
+{
+  "id": "real-242-chrome-switch-tab",
+  "goal": "go to the store tab",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "browser_open": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      },
+      {
+        "browser_new_tab": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/store.html"
+        }
+      },
+      {
+        "browser_new_tab": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/docs.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "browser_url": {
+          "app": "Google Chrome",
+          "contains": "store.html"
+        }
+      },
+      {
+        "tab_count": {
+          "app": "Google Chrome",
+          "count": 3
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "tab_select": {
+        "app": "Google Chrome",
+        "contains": "store.html"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

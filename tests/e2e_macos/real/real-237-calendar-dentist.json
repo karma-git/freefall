@@ -1,0 +1,43 @@
+{
+  "id": "real-237-calendar-dentist",
+  "goal": "put Dentist in my calendar the day after tomorrow at 15:00",
+  "app": "Calendar",
+  "tags": [
+    "calendar",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "event_delete": {
+          "title": "Dentist"
+        }
+      }
+    ]
+  },
+  "check": {
+    "event_exists": {
+      "title": "Dentist",
+      "day_offset": 2,
+      "start": "15:00"
+    }
+  },
+  "oracle": [
+    {
+      "event_create": {
+        "title": "Dentist",
+        "calendar": "Home",
+        "day_offset": 2,
+        "start": "15:00",
+        "end": "16:00"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

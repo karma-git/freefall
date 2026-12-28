@@ -32,6 +32,7 @@ def _mac_brain(monkeypatch):
 
 
 WHATSAPP = "Open WhatsApp, look for Sam, and send him a message that this has been sent from Freefall."
+UNNAMED_FIELD = {"role": "AXTextField", "title": ""}
 
 
 def _brain(script, answers=(), confirmations=False, step_done=0.1, **cfg):
@@ -69,6 +70,12 @@ def _brain(script, answers=(), confirmations=False, step_done=0.1, **cfg):
         config=BrainConfig(**{"max_turns": 3, "dry_run": False, "app_response_timeout_s": 0.01, **cfg}),
         printer=lambda msg: None,
     )
+    # Keyboard focus as the client reports it in a live session: the field
+    # the brain planned, else an unnamed text field. With focus unknown,
+    # Return asks whatever the confirmations setting (a terminal may have
+    # focus); tests that mean unknown focus set _focused to [] themselves.
+    planned = brain._focused
+    brain._focused = lambda: planned() or [UNNAMED_FIELD]
     return brain, backend, asked, ks
 
 
@@ -150,6 +157,29 @@ def test_a_send_button_click_is_a_send():
     brain.notes_app = lambda: "WhatsApp"  # the chat app, not the task, says this is a chat
     asyncio.run(brain.run("tell Sam it works"))
     assert len(asked) == 1 and "sends again" in asked[0][1]
+
+
+def test_a_click_whose_smallest_element_is_a_hidden_send_is_a_send():
+    """The click lands on a visible row, but the smallest element at the point
+    is a "Send" button out of view (`offscreen`), which main listed as a row:
+    the second such click asks before it sends again."""
+    from freefall.elements import parse_table
+
+    row = dict(n=1, role="AXRow", title="Sam", x=0, y=0, w=400, h=200)
+    send = dict(role="AXButton", title="Send", x=90, y=90, w=20, h=20)
+
+    class Store:
+        def for_frame(self, w, h):
+            return parse_table(dict(table="t1", frame_seq=1, frame=[w, h], elements=[row], offscreen=[send]))
+
+        async def wait_for(self, seq, w, h, timeout=None):
+            return self.for_frame(w, h)
+
+    brain, _, asked, _ = _brain(['type "a"\nclick 100 100\n', 'type "b"\nclick 100 100\n'], max_turns=2)
+    brain.elements = Store()
+    brain.notes_app = lambda: "WhatsApp"
+    asyncio.run(brain.run("tell Sam it works"))
+    assert len(asked) == 1 and "sends again" in asked[0][1], asked
 
 
 def test_return_in_a_search_field_is_not_a_send():
@@ -304,21 +334,35 @@ def test_a_drawing_with_an_answer_answers_a_question():
     "app, task, field",
     [
         ("Numbers", "put 42 in B2 and 43 in B3", {"role": "AXTextField", "title": "B2"}),
-        ("Terminal", "run ls and then pwd", None),
         ("Visual Studio Code", "add two lines to main.py", {"role": "AXTextArea", "title": "Editor"}),
         ("Google Chrome", "fill in the form: name Sam, city Paris", {"role": "AXTextField", "title": "City"}),
     ],
 )
 def test_return_after_typing_outside_a_chat_never_asks(app, task, field):
-    """Return in Numbers, a terminal, an editor or a form moves on and sends
-    nothing: with confirmations off it never asks, and nothing stops."""
+    """Return in Numbers, an editor or a form moves on and sends nothing:
+    with confirmations off it never asks, and nothing stops."""
     script = ['type "42"\npress return\n', 'type "43"\npress return\n', 'type "44"\npress return\n']
     brain, backend, asked, ks = _brain(script, max_turns=3)
     brain.frontmost_app = lambda: app
-    brain._focused = lambda: [field] if field else []
+    brain._focused = lambda: [field]
     result = asyncio.run(brain.run(task))
     assert asked == [] and _returns(backend) == 3
     assert result.status != "stopped" and ks.reason is None
+
+
+@pytest.mark.parametrize("field", [None, {"role": "AXTextArea", "title": "Terminal"}])
+def test_return_in_a_terminal_asks_with_confirmations_off(field):
+    """Return in a terminal, or with nothing naming the focus, runs a line
+    the gate never saw whole: it asks whatever the confirmations setting.
+    Not a send, so a yes each time runs all three and nothing stops."""
+    script = ['type "ls"\npress return\n', 'type "pwd"\npress return\n', 'type "id"\npress return\n']
+    brain, backend, asked, ks = _brain(script, answers=[True, True, True], max_turns=3)
+    brain.frontmost_app = lambda: "Terminal"
+    brain._focused = lambda: [field] if field else []
+    asyncio.run(brain.run("run ls and then pwd"))
+    assert [line for line, _ in asked] == ["press return"] * 3, asked
+    assert not any("sends again" in why for _, why in asked), asked
+    assert _returns(backend) == 3 and ks.reason is None
 
 
 @pytest.mark.parametrize("name", ["Add a comment...", "Reply", "Write a message...", "Compose"])
@@ -652,11 +696,16 @@ def test_return_after_leaving_the_app_search_is_a_send(monkeypatch, before):
     ],
 )
 def test_return_that_may_be_in_a_chat_is_still_a_send(app, field, keys):
-    brain, _, asked, _ = _brain([f'{keys}\ntype "{t}"\npress return\n' for t in ("hi", "hey")], max_turns=2)
+    script = [f'{keys}\ntype "{t}"\npress return\n' for t in ("hi", "hey")]
+    brain, _, asked, _ = _brain(script, answers=[True, True], max_turns=2)
     brain.frontmost_app = lambda: app
     brain._focused = lambda: field
     asyncio.run(brain.run("message Sam"))
-    assert len(asked) == 1 and "sends again" in asked[0][1]
+    resend = [why for _, why in asked if "sends again" in why]
+    assert len(resend) == 1, asked
+    # With nothing naming the focus every Return asks first (a terminal may
+    # have focus); the second one also names the earlier send.
+    assert len(asked) == (1 if field else 2) and "sends again" in asked[-1][1], asked
 
 
 def test_a_takeover_forgets_the_app_search():
@@ -936,17 +985,28 @@ def test_cmd_shift_d_outside_a_mail_app_is_no_send():
         ("Google Chrome", {"role": "AXTextField", "title": "Subject"}),  # a web form's subject may submit it
         ("Spark", {"role": "AXTextArea", "title": "Comment"}),  # Spark team comments: Return sends
         ("Thunderbird", {"role": "AXTextArea"}),  # its chat tab: an unnamed area is no body there
-        ("Mail", None),
     ],
 )
 def test_return_elsewhere_still_counts_as_a_send(front, box):
-    """A chat composer, a one-line field and an unknown focus keep the
-    earlier rule: a typed line break there is a send."""
+    """A chat composer and a one-line field keep the earlier rule: a typed
+    line break there is a send."""
     brain, _, asked, _ = _brain(['type "Hi\\n"\n', 'type "again\\n"\n'], max_turns=2)
     brain.frontmost_app = lambda: front
-    brain._focused = lambda: [box] if box else []
+    brain._focused = lambda: [box]
     asyncio.run(brain.run(EMAIL))
     assert len(asked) == 1 and "already sent in turn 1" in asked[0][1], asked
+
+
+def test_a_line_break_with_unknown_focus_asks_and_still_counts_as_a_send():
+    """With nothing naming the focus a typed line break asks first (a
+    terminal may have focus), and it is still a send: the second names the
+    first."""
+    brain, _, asked, _ = _brain(['type "Hi\\n"\n', 'type "again\\n"\n'], answers=[True, True], max_turns=2)
+    brain.frontmost_app = lambda: "Mail"
+    brain._focused = lambda: []
+    asyncio.run(brain.run(EMAIL))
+    assert len(asked) == 2, asked
+    assert "already sent in turn 1" not in asked[0][1] and "already sent in turn 1" in asked[1][1], asked
 
 
 def test_a_mail_body_check_that_fails_counts_the_send(monkeypatch):

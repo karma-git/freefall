@@ -23,7 +23,9 @@ from freefall.providers import chatgpt
 from freefall.server import Hub
 from freefall.server import session as session_mod
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no Codex is trusted on Windows yet")
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the stub Codex is a #! script and the session runs over a Unix socket"
+)
 
 
 @pytest.fixture

@@ -68,6 +68,14 @@ fn xvfb_end_to_end() {
     if !enabled() {
         return;
     }
+    // The whole run must stay on Xvfb: a Wayland session left in the
+    // environment would send the client to the real screen's portal.
+    let server = freefall_linux::display::detect(&|k| std::env::var(k).ok());
+    assert_eq!(
+        server,
+        freefall_linux::display::DisplayServer::X11,
+        "e2e.sh must clear WAYLAND_DISPLAY and XDG_SESSION_TYPE"
+    );
     let target = binding("FREEFALL_FIXTURE_STATUS");
     let other = binding("FREEFALL_OTHER_STATUS");
 

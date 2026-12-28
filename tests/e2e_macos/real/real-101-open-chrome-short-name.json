@@ -1,0 +1,40 @@
+{
+  "id": "real-101-open-chrome-short-name",
+  "goal": "open chrome",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "the open ladder (v0.4.0): the short name of an app (chrome is Google Chrome)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Google Chrome"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Google Chrome"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Google Chrome"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Callable
@@ -41,6 +42,8 @@ class ExecResult:
     opened_app: str | None = None
     # What an `open` opened, as the client reports it: app | folder | url | draft.
     opened_kind: str | None = None
+    # How a remote client acted (its observed.via: pid-events, ax-press, ...).
+    via: str | None = None
 
 
 class Executor:
@@ -99,6 +102,20 @@ class Executor:
         return res
 
     async def _post_events(self, res: ExecResult) -> None:
+        if sys.platform == "win32" and res.command.verb in {"press", "hold"} and not self.killswitch.stopped:
+            # Check the whole shortcut first. Pressing and releasing Win alone can open Start.
+            from .windows import virtual_key
+
+            # A key Windows cannot press fails the line like a stop does: nothing
+            # posted, and the run stops with the reason instead of an error.
+            try:
+                for ev in res.events:
+                    if ev.kind == "key_down":
+                        virtual_key(ev.key)
+            except ValueError as exc:
+                res.error = str(exc)
+                return
+
         prev: OSEvent | None = None
         count = self.user_event_count if self.live and res.command.verb == "type" else None
         before = count() if count is not None else 0

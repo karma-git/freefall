@@ -21,7 +21,23 @@ fn description(summary: &str) -> &'static str {
     }
 }
 
-fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), &'static str> {
+// Upstream asks once about the task before an unnamed click. Never
+// present that as approval for just one click, or render arbitrary prose.
+fn task_prompt(summary: &str) -> Option<&'static str> {
+    let (_, reason) = summary.split_once(" (This task will ")?;
+    let (kind, _) = reason.split_once(". Allow Freefall to do it?)")?;
+    Some(match kind {
+        "send a message" => "Разрешить отправку сообщения в рамках этой задачи?",
+        "send a reply" => "Разрешить отправку ответа в рамках этой задачи?",
+        "forward a message" => "Разрешить пересылку сообщения в рамках этой задачи?",
+        "submit a form" => "Разрешить отправку формы в рамках этой задачи?",
+        "post it" => "Разрешить публикацию в рамках этой задачи?",
+        "make a booking" => "Разрешить бронирование в рамках этой задачи?",
+        _ => return None,
+    })
+}
+
+fn dialog(request: &ConfirmRequest, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -> Result<(), &'static str> {
     if stopped() {
         return Err(CANCEL);
     }
@@ -57,6 +73,13 @@ fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -
             command.env(name, value);
         }
     }
+    let prompt = if request.reason_code.as_deref() == Some("task_commit") {
+        task_prompt(&request.summary)
+            .ok_or("unrecognized task confirmation")?
+            .to_owned()
+    } else {
+        format!("{}\n\nРазрешить только это действие?", description(&request.summary))
+    };
     let mut child = command
         .args([
             "--question",
@@ -66,10 +89,7 @@ fn dialog(summary: &str, deadline: Instant, stopped: &mut dyn FnMut() -> bool) -
             "--ok-label=Разрешить",
             "--cancel-label=Отклонить",
         ])
-        .arg(format!(
-            "--text={}\n\nРазрешить только это действие?",
-            description(summary)
-        ))
+        .arg(format!("--text={prompt}"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -146,7 +166,7 @@ pub(crate) fn ask(request: &ConfirmRequest, stopped: &mut dyn FnMut() -> bool) -
     if Instant::now() >= close_by {
         return Err(fail("before dialog", TIMEOUT));
     }
-    dialog(&request.summary, close_by, stopped).map_err(|why| fail("dialog", why))?;
+    dialog(request, close_by, stopped).map_err(|why| fail("dialog", why))?;
     wait_for(
         deadline.min(Instant::now() + Duration::from_secs(5)),
         stopped,
@@ -189,6 +209,13 @@ mod tests {
             assert!(!text.contains("secret"));
             assert!(!text.contains('<'));
         }
+    }
+
+    #[test]
+    fn task_consent_is_explicit_and_never_renders_unknown_text() {
+        let prompt = task_prompt("click 1 2 (This task will submit a form. Allow Freefall to do it?)").unwrap();
+        assert!(prompt.contains("формы") && prompt.contains("задачи"));
+        assert!(task_prompt("click 1 2 (This task will secret. Allow Freefall to do it?)").is_none());
     }
 
     #[test]

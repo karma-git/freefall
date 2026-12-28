@@ -82,7 +82,7 @@ public enum DiagnosticReport {
         out.append("Mac: \(f.macModel)")
         out.append("Mode: \(f.mode), capture: \(f.captureMode)")
         out.append("Model: \(clean(f.provider)) / \(clean(f.model)), key: \(f.modelKey)")
-        out.append("Brain: \(clean(f.brain))")
+        out.append("Brain: \(clean(withoutURLSecrets(f.brain)))")
         let p = f.permissions
         out.append("Screen Recording: preflight \(onOff(p.screenRecording)), frames seen \(yesNo(p.screenFramesSeen))")
         out.append("Accessibility: \(onOff(p.accessibility))")
@@ -179,6 +179,36 @@ public enum DiagnosticReport {
         t = t.replacingOccurrences(of: #"(^|[\s(\[=:])'(?:[^'\\]|\\.?)*(?:'|$)"#, with: "$1'…'",
                                    options: .regularExpression)
         return t
+    }
+
+    /// Every ws, wss, http or https URL in `text` (up to a space, quote or
+    /// bracket) with its user and password and its whole query and fragment
+    /// cut: a brain URL can carry a token
+    /// in any query key (`?t=`, not only the names `BrainLaunch.redact`
+    /// knows) or as `user:password@`. Scheme, host, port and path stay.
+    public static func withoutURLSecrets(_ text: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: #"(?i)\b(?:wss?|https?)://[^\s"'<>()]*"#) else { return text }
+        var out = text
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let r = Range(m.range, in: out) else { continue }
+            out.replaceSubrange(r, with: addressOnly(String(out[r])))
+        }
+        return out
+    }
+
+    /// `scheme://user:password@host:port/path?query#fragment` as
+    /// `scheme://host:port/path`. The userinfo is cut first, through the
+    /// last @ in the URL: a raw ?, # or / in a hand-typed password would end
+    /// a shorter reading early and leave part of it. An @ later in a path or
+    /// query also counts, so such a URL shows less of itself, never a
+    /// password.
+    static func addressOnly(_ url: String) -> String {
+        guard let sep = url.range(of: "://") else { return url }
+        let scheme = url[..<sep.upperBound]
+        var rest = url[sep.upperBound...]
+        if let at = rest.lastIndex(of: "@") { rest = rest[rest.index(after: at)...] }
+        if let cut = rest.firstIndex(where: { $0 == "?" || $0 == "#" }) { rest = rest[..<cut] }
+        return String(scheme) + rest
     }
 
     static func onOff(_ b: Bool) -> String { b ? "on" : "off" }

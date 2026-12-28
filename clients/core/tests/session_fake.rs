@@ -49,6 +49,20 @@ impl Brain {
     fn idle(&mut self) -> bool {
         self.0.recv(Duration::from_millis(20)).unwrap().is_none()
     }
+    /// The next event within `wait`, decoded as [`Brain::next`] does.
+    fn within(&mut self, wait: Duration) -> Option<(String, Value)> {
+        Some(match self.0.recv(wait).unwrap()? {
+            Incoming::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                (v["type"].as_str().unwrap().to_string(), v["data"].clone())
+            }
+            Incoming::Binary(b) => {
+                let (kind, ts, seq, _) = media::decode(&b).unwrap();
+                ("media".into(), json!({"kind": kind as u8, "ts": ts, "seq": seq}))
+            }
+            Incoming::Closed => panic!("closed"),
+        })
+    }
 }
 
 fn session(mode: Mode, private: bool) -> (Client<MemTransport>, Brain, FakeHandles) {
@@ -1382,6 +1396,9 @@ fn dry_run_types_nothing_so_it_is_never_refused() {
     assert!(c.capture_once().unwrap());
     brain.expect("media");
     brain.expect("media.frame.meta");
+    // The focused password field reaches the brain by role only.
+    let state = brain.expect("client.state");
+    assert_eq!(state["ax_focus"], json!({"role": privacy::SECURE_ROLE, "title": ""}));
     brain.expect("ax.elements");
     let r = command(
         &mut brain,
@@ -1700,4 +1717,129 @@ fn fullscreen_search_is_one_shot_and_stops_on_focus_change() {
             "{case}"
         );
     }
+}
+
+/// A Private-mode target whose one window the user can minimize (or move to
+/// another desktop): the window list then shows it as not on screen, as the
+/// Linux and Windows backends do.
+fn hideable_session() -> (Client<MemTransport>, Brain, std::rc::Rc<std::cell::Cell<bool>>) {
+    use freefall_client_core::backend::{Capture, Frame};
+    use freefall_client_core::privacy::{CapturePlan, WindowInfo};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Hideable {
+        inner: fakes::FakeCapture,
+        away: Rc<Cell<bool>>,
+    }
+
+    impl Capture for Hideable {
+        fn displays(&self) -> Vec<DisplayInfo> {
+            self.inner.displays()
+        }
+        fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+            self.inner.display_bounds(display)
+        }
+        fn windows(&self) -> Vec<WindowInfo> {
+            vec![WindowInfo {
+                owner: APP,
+                rect: [100.0, 100.0, 800.0, 500.0],
+                on_screen: !self.away.get(),
+            }]
+        }
+        fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+            self.inner.grab(display, plan)
+        }
+    }
+
+    let away = Rc::new(Cell::new(false));
+    let (client_end, brain_end) = mem_pair();
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
+    let (mut backends, _h) = fakes::backends(Some(APP));
+    backends.capture = Box::new(Hideable {
+        inner: fakes::FakeCapture {
+            owner: Some(APP),
+            ..Default::default()
+        },
+        away: away.clone(),
+    });
+    let mut cfg = ClientConfig::new("freefall-linux/0.1");
+    cfg.mode = Mode::Background;
+    cfg.platform = Some("linux".into());
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: APP,
+        name: "FixtureApp".into(),
+    };
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(T).unwrap();
+    brain.expect("session.create");
+    (c, brain, away)
+}
+
+/// Everything the client sent until it went quiet, binary frames as "media".
+fn drain(brain: &mut Brain) -> Vec<(String, Value)> {
+    std::iter::from_fn(|| brain.within(Duration::from_millis(50))).collect()
+}
+
+#[test]
+fn a_hidden_target_window_is_reported_as_a_frame_hold_until_it_is_back() {
+    // Public #3401 (Xvfb + openbox, the GTK fixture shared with --private):
+    // the user minimizes the window, the client stops sending frames and
+    // used to say nothing, so the brain went on with the last picture as if
+    // it were current. The client now says it holds frames, on the first
+    // capture that finds no window: the brain's settle waits 1.5 s after an
+    // action, and the next turn must already know the picture is old.
+    let (mut c, mut brain, away) = hideable_session();
+    assert!(c.capture_once().unwrap());
+    let first = drain(&mut brain);
+    assert_eq!(first[0].0, "media");
+    assert!(
+        first
+            .iter()
+            .all(|(k, d)| k != "client.state" || d.get("frames_held").is_none())
+    );
+
+    away.set(true); // minimized, or moved to another desktop
+    assert!(!c.capture_once().unwrap());
+    let held = drain(&mut brain);
+    assert_eq!(held.len(), 1, "{held:?}");
+    let (kind, state) = &held[0];
+    assert_eq!(kind, "client.state");
+    assert_eq!(state["frames_held"], "the window is minimized or on another desktop");
+    assert!(state["frames_held_since"].as_f64().is_some(), "{state}");
+    // Validated against the brain's own schema (unknown fields rejected).
+    let _: freefall_client_core::protocol::brain::ClientState = serde_json::from_value(state.clone()).unwrap();
+
+    // Still away: no frame and no repeat of the report.
+    assert!(!c.capture_once().unwrap());
+    assert!(drain(&mut brain).is_empty());
+
+    // Back: the hold is cleared before the next frame goes out.
+    away.set(false);
+    assert!(c.capture_once().unwrap());
+    let back = drain(&mut brain);
+    assert_eq!(back[0].0, "client.state", "{back:?}");
+    assert!(back[0].1.get("frames_held").is_none(), "{back:?}");
+    assert!(back[0].1.get("frames_held_since").is_none(), "{back:?}");
+    assert_eq!(back[1].0, "media", "{back:?}");
+    // Later reports (focus) never carry an old hold.
+    assert!(
+        back.iter()
+            .all(|(k, d)| k != "client.state" || d.get("frames_held").is_none())
+    );
+}
+
+#[test]
+fn a_target_hidden_from_the_first_capture_is_reported_too() {
+    let (mut c, mut brain, away) = hideable_session();
+    away.set(true);
+    assert!(!c.capture_once().unwrap());
+    let held = drain(&mut brain);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(
+        held[0].1["frames_held"],
+        "the window is minimized or on another desktop"
+    );
 }

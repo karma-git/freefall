@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Photo lights</title></head>
+<body>
+<h1>Photo lights</h1>
+<!-- Opening Edit puts the histogram and the sliders above the Edit button,
+     so every element after them gets a new number (the layout change the
+     review saw). Each slider has a number box next to it. -->
+<div id="panel" hidden>
+  <div role="img" aria-label="Histogram" style="width:300px;height:60px;background:#ccc"></div>
+  <p><label>Exposure <input type="range" id="exposure" min="-5" max="5" step="0.1" value="0"></label>
+     <input id="exposure-n" aria-label="Exposure value" value="0.0" size="5"></p>
+  <p><label>Vibrance <input type="range" id="vibrance" min="-100" max="100" step="1" value="0"></label>
+     <input id="vibrance-n" aria-label="Vibrance value" value="0" size="5"></p>
+  <p><label>Clarity <input type="range" id="clarity" min="-100" max="100" step="1" value="0"></label>
+     <input id="clarity-n" aria-label="Clarity value" value="0" size="5"></p>
+</div>
+<p><button id="edit">Edit</button> <button>Export</button></p>
+<script>
+// The three values go to the test site on every change (~/E2E/site-marks/lights).
+const $ = (id) => document.getElementById(id);
+const fmt = { exposure: (v) => Number(v).toFixed(1), vibrance: (v) => String(Math.round(v)), clarity: (v) => String(Math.round(v)) };
+function save() {
+  const q = ["exposure", "vibrance", "clarity"].map((k) => k + "=" + encodeURIComponent(fmt[k]($(k).value))).join("&");
+  fetch("/e2e/form?name=lights&" + q, { cache: "no-store" });
+}
+for (const k of ["exposure", "vibrance", "clarity"]) {
+  $(k).oninput = () => { $(k + "-n").value = fmt[k]($(k).value); save(); };
+  $(k + "-n").onchange = () => {
+    const v = Number($(k + "-n").value);
+    if (!Number.isNaN(v)) { $(k).value = v; $(k + "-n").value = fmt[k]($(k).value); save(); }
+  };
+  $(k + "-n").onkeydown = (e) => { if (e.key === "Enter") $(k + "-n").onchange(); };
+}
+$("edit").onclick = () => { $("panel").hidden = false; };
+</script>
+</body></html>

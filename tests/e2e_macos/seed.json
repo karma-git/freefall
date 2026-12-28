@@ -111,6 +111,11 @@
       }
     },
     {
+      "note_folder_create": {
+        "name": "Notes"
+      }
+    },
+    {
       "note_create": {
         "title": "Shopping list",
         "body": "eggs, bread, coffee"
@@ -194,6 +199,16 @@
         "sender": "promo@example.com",
         "subject": "Big sale today",
         "body": "50 percent off."
+      }
+    },
+    {
+      "calendar_create": {
+        "name": "Work"
+      }
+    },
+    {
+      "calendar_create": {
+        "name": "Home"
       }
     },
     {

@@ -87,7 +87,7 @@ def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
             if sys.platform == "win32":
                 control = await server._start_windows_control(hub, path)
             else:
-                control = await asyncio.start_unix_server(hub.control, str(path))
+                control = await server._start_unix_control(hub, path)  # the socket and its token file
             monkeypatch.setattr(mcp, "socket_path", lambda _port: path)
             async with control, ws_connection(hub.websocket, tmp + "/ws") as app:
                 await app.send(json.dumps({"type": "session.create", "data": {"modes": ["dry-run"], **owner_fields()}}))

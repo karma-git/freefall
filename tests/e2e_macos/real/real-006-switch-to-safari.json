@@ -1,0 +1,53 @@
+{
+  "id": "real-006-switch-to-safari",
+  "goal": "switch to safari",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10); repeated itself for 23 s",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      },
+      {
+        "open_app": {
+          "app": "TextEdit"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Safari"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Safari"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

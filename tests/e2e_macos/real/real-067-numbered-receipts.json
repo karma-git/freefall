@@ -1,0 +1,103 @@
+{
+  "id": "real-067-numbered-receipts",
+  "goal": "1. make a folder Receipts in Documents 2. move invoice-2041.txt from Invoices into it 3. open it in Finder",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: a numbered list",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "file_exists": {
+          "path": "~/Documents/Receipts/invoice-2041.txt"
+        }
+      },
+      {
+        "file_absent": {
+          "path": "~/Documents/Invoices/invoice-2041.txt"
+        }
+      },
+      {
+        "finder_window": {
+          "path": "~/Documents/Receipts"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "make_dir": {
+        "path": "~/Documents/Receipts"
+      }
+    },
+    {
+      "move": {
+        "src": "~/Documents/Invoices/invoice-2041.txt",
+        "dst": "~/Documents/Receipts/invoice-2041.txt"
+      }
+    },
+    {
+      "open_file": {
+        "path": "~/Documents/Receipts"
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "the Receipts folder",
+      "check": {
+        "file_exists": {
+          "path": "~/Documents/Receipts"
+        }
+      },
+      "named_by": [
+        "receipts",
+        "folder"
+      ]
+    },
+    {
+      "name": "move the invoice",
+      "check": {
+        "all": [
+          {
+            "file_exists": {
+              "path": "~/Documents/Receipts/invoice-2041.txt"
+            }
+          },
+          {
+            "file_absent": {
+              "path": "~/Documents/Invoices/invoice-2041.txt"
+            }
+          }
+        ]
+      },
+      "named_by": [
+        "invoice",
+        "move"
+      ]
+    },
+    {
+      "name": "open it in Finder",
+      "check": {
+        "finder_window": {
+          "path": "~/Documents/Receipts"
+        }
+      },
+      "named_by": [
+        "finder"
+      ]
+    }
+  ]
+}

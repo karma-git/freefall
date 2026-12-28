@@ -1,0 +1,65 @@
+{
+  "id": "real-033-notepad-type",
+  "goal": "open Notepad and type hello world",
+  "app": "Notepad",
+  "tags": [
+    "notepad",
+    "real",
+    "compound"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "public issue #3003 and #2809: commands return ok=true but nothing is typed",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "ax_value": {
+      "app": "Notepad",
+      "text": "hello world",
+      "match": "contains"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Notepad"
+      }
+    },
+    {
+      "ax_set": {
+        "app": "Notepad",
+        "text": "hello world"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "open Notepad",
+      "check": {
+        "window_open": {
+          "app": "Notepad"
+        }
+      },
+      "named_by": [
+        "notepad"
+      ]
+    },
+    {
+      "name": "type hello world",
+      "check": {
+        "ax_value": {
+          "app": "Notepad",
+          "text": "hello world",
+          "match": "contains"
+        }
+      },
+      "named_by": [
+        "hello world"
+      ]
+    }
+  ]
+}

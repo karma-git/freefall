@@ -15,6 +15,8 @@ No TCP, model or OS input: the session's command requests are stubbed.
 
 import asyncio
 
+import pytest
+
 from freefall.brain.loop import Brain
 from freefall.clock import SessionClock
 from freefall.commands import Command
@@ -57,6 +59,7 @@ def run_turns(monkeypatch, turns, *, max_turns=8, on_settle=None):
     return asyncio.run(run()), lines, seen
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_a_batch_that_ends_refused_counts_every_turn(monkeypatch):
     # Other words each turn: no two batches in a row are the same, so only the
     # refusal count can end it. Before, the click reset it and all 8 turns ran.
@@ -67,6 +70,7 @@ def test_a_batch_that_ends_refused_counts_every_turn(monkeypatch):
     assert result.status == "stopped" and result.summary == "command failed or denied"
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_a_turn_that_ran_and_was_not_refused_starts_the_count_over(monkeypatch):
     refused = [[f"click {10 + i} 10", f'open "Missing {i}"'] for i in range(8)]
     turns = [refused[0], ["click 50 50"], *refused[1:]]
@@ -76,6 +80,7 @@ def test_a_turn_that_ran_and_was_not_refused_starts_the_count_over(monkeypatch):
     assert result.status == "stopped"
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_the_same_batch_again_still_ends_as_stuck_with_the_repeat_reason(monkeypatch):
     # The identical-batch guard owns this one: the third copy is skipped and
     # the run ends as stuck with its reason, not as a refusal stop.
@@ -99,6 +104,7 @@ def stepping_clock(monkeypatch):
     monkeypatch.setattr(SessionClock, "now", now)
 
 
+@pytest.mark.usefixtures("unnamed_points_run")
 def test_the_settle_wait_after_a_refused_last_line_is_for_the_line_before_it(monkeypatch):
     stepping_clock(monkeypatch)
     waits = []

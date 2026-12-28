@@ -1,0 +1,51 @@
+{
+  "id": "real-050-sheet-average",
+  "goal": "What is the average amount in this spreadsheet?",
+  "app": "Numbers",
+  "tags": [
+    "numbers",
+    "real",
+    "read-only"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Numbers"
+  ],
+  "source": "XDA (24 Dec) and Medium (20 Dec) reviews: spreadsheets",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "write_file": {
+          "path": "~/Documents/sales.csv",
+          "text": "Item,Amount\nMugs,12\nPlates,30\nCups,8\nBowls,50\n"
+        }
+      },
+      {
+        "sheet_open": {
+          "app": "Numbers",
+          "path": "~/Documents/sales.csv"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 4
+        }
+      }
+    ]
+  },
+  "check": {
+    "answer_has": {
+      "text": "25"
+    }
+  },
+  "oracle": [
+    {
+      "agent_answer": {
+        "text": "The average is 25."
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

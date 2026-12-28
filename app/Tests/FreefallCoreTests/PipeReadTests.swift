@@ -29,7 +29,16 @@ import Testing
         p.fileHandleForWriting.write(Data("a".utf8))
         #expect(PipeRead.next(p.fileHandleForReading) == .data(Data("a".utf8)))
         try p.fileHandleForWriting.close()
-        #expect(PipeRead.next(p.fileHandleForReading) == .end)
+        // EOF can still read as "not yet" just after the close (a process another
+        // test spawns at that moment may hold the write end for a while): poll for
+        // the end, 5 s at most. Data here is a failure: the loop stops on it.
+        var last = PipeRead.next(p.fileHandleForReading)
+        let deadline = Date().addingTimeInterval(5)
+        while last == .notYet, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+            last = PipeRead.next(p.fileHandleForReading)
+        }
+        #expect(last == .end)
     }
 
     @Test func oneReadDoesNotWaitForMoreWhileTheWriterRuns() {

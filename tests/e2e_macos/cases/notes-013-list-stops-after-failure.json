@@ -44,5 +44,18 @@
     }
   ],
   "timeout_s": 180,
-  "confirm": null
+  "confirm": null,
+  "task_checks": [
+    {
+      "note_exists": {
+        "title": "Does Not Exist",
+        "contains": "late"
+      }
+    },
+    {
+      "note_exists": {
+        "title": "After"
+      }
+    }
+  ]
 }

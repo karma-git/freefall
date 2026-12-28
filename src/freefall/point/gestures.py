@@ -88,7 +88,8 @@ class Lane:
             sx, sy = self.hold_from or (x, y)
             self.hold_from = None
             if abs(sx - x) + abs(sy - y) < DRAG_MIN_PX:
-                out.append(f"click {sx} {sy}")
+                x, y = sx, sy
+                out.append(f"click {x} {y}")
             else:
                 out.append(f"drag {sx} {sy} {x} {y}")
         elif self.held:
@@ -107,10 +108,8 @@ class Lane:
             last = self.cursor
             if last is None or abs(last[0] - x) + abs(last[1] - y) >= MOVE_MIN_PX:
                 out.append(f"move {x} {y}")
-                # Only a sent move changes where the pointer really is; a
-                # dropped step must stay measured from the last one sent.
-                self.cursor = (x, y)
-        else:
+        # Pending holds and small moves leave the last commanded point alone.
+        if out:
             self.cursor = (x, y)
         self.sent.extend(out)
         return out

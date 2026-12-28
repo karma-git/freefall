@@ -8,8 +8,10 @@ many places, near misses with no dollar quote, ordinary text, seeded fuzz):
    were (copied below), on each text and on it joined the shell's way, and
    text_rules with each on macOS, Windows and Linux.
 2. Main's tree against this one, each in its own process, when git can give
-   main (GATE_PROBE_MAIN_REF, default origin/main). The script runs the same
-   check by hand on any two trees.
+   main (GATE_PROBE_MAIN_REF, else origin/main or another remote's main that
+   holds this package's gate). The script runs the same check by hand on any
+   two trees. A copy of this tree with a deliberately laxer gate checks the
+   same cross-tree path with no git ref, so it runs everywhere.
 """
 
 from __future__ import annotations
@@ -80,17 +82,21 @@ def test_the_probe_texts_cover_both_paths(texts):
 
 
 def test_normalize_for_deny_reads_every_text_as_mains_seven_readings(texts):
+    # Main's seven readings are still read as main joined them: public #3205
+    # added readings of command substitutions (substitution_reading) in
+    # front, so main's text is the end of this one and every match in it is
+    # still found.
     changed = []
     for t in texts:
         for v in dict.fromkeys((t, join_continuations(t))):
-            if normalize_for_deny(v) != mains_normalize_for_deny(v):
+            if not probe.reads_as_main(mains_normalize_for_deny(v), normalize_for_deny(v)):
                 changed.append(v)
     assert not changed, changed[:20]
 
 
 def test_the_gate_is_never_laxer_than_with_mains_readings(monkeypatch):
     # The verdicts themselves, on the hand-made texts (the fuzz is covered by
-    # the equality above): text_rules with this normalize_for_deny, then with
+    # the readings check above): text_rules with this normalize_for_deny, then with
     # main's.
     texts = list(dict.fromkeys(probe.dollar_quote_cases() + probe.near_misses() + probe.ordinary_text()))
     gates = {}
@@ -116,11 +122,78 @@ def test_the_gate_is_never_laxer_than_with_mains_readings(monkeypatch):
     assert sum(1 for b in before if "deny" in b.values()) > 1_500
 
 
+# The gate this test imports, as a path in a tree: src/freefall here, and
+# whatever the export renames the package to in the public repo.
+GATE_FILE = f"src/{gate.__name__.split('.')[0]}/safety/gate.py"
+
+
+def _has_gate(git: str, repo: Path, ref: str) -> bool:
+    got = subprocess.run([git, "-C", str(repo), "cat-file", "-e", f"{ref}:{GATE_FILE}"], capture_output=True)
+    return got.returncode == 0
+
+
+def _main_ref(git: str, repo: Path = ROOT) -> str:
+    """GATE_PROBE_MAIN_REF if set, else origin/main, else another remote's
+    main: the first that holds this package's gate. A ref without it is
+    another repo's main (a checkout whose origin is the public repo, which
+    ships src/freefall): its child would import this tree's package through
+    the editable install and fail, comparing nothing."""
+    named = os.environ.get("GATE_PROBE_MAIN_REF")
+    if named:
+        if not _has_gate(git, repo, named):
+            pytest.fail(f"GATE_PROBE_MAIN_REF={named} has no {GATE_FILE}")
+        return named
+    got = subprocess.run(
+        [git, "-C", str(repo), "for-each-ref", "--format=%(refname)", "refs/remotes"], capture_output=True, text=True
+    )
+    mains = sorted(r for r in got.stdout.split() if r.endswith("/main"))
+    for ref in dict.fromkeys(["refs/remotes/origin/main", *mains]):
+        if _has_gate(git, repo, ref):
+            return ref
+    pytest.skip(f"no remote main here holds {GATE_FILE} (set GATE_PROBE_MAIN_REF)")
+
+
+def test_mains_ref_is_a_main_that_holds_this_gate(tmp_path, monkeypatch):
+    # The reported failure: origin/main was the public repo's main (src/freefall),
+    # so the main side imported this tree's package and the test failed.
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("no git")
+    monkeypatch.delenv("GATE_PROBE_MAIN_REF", raising=False)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def run(*args: str) -> str:
+        return subprocess.run([git, "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(path: str) -> str:
+        f = repo / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(path, encoding="utf-8")
+        run("add", "-A")
+        run("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", path)
+        return run("rev-parse", "HEAD")
+
+    run("init", "-q")
+    other = commit("src/another_name/safety/gate.py")
+    run("update-ref", "refs/remotes/origin/main", other)
+    with pytest.raises(pytest.skip.Exception):
+        _main_ref(git, repo)
+    ours = commit(GATE_FILE)
+    run("update-ref", "refs/remotes/dev/main", ours)
+    assert _main_ref(git, repo) == "refs/remotes/dev/main"
+    run("update-ref", "refs/remotes/origin/main", ours)
+    assert _main_ref(git, repo) == "refs/remotes/origin/main"
+    monkeypatch.setenv("GATE_PROBE_MAIN_REF", other)
+    with pytest.raises(pytest.fail.Exception, match="has no"):
+        _main_ref(git, repo)
+
+
 def _main_tree(tmp_path: Path) -> Path:
-    ref = os.environ.get("GATE_PROBE_MAIN_REF", "origin/main")
     git = shutil.which("git")
     if git is None:
         pytest.skip("no git to give main's tree")
+    ref = _main_ref(git)
     tar = tmp_path / "main.tar"
     got = subprocess.run(
         [git, "-C", str(ROOT), "archive", "--format=tar", "-o", str(tar), ref, "src"], capture_output=True
@@ -131,6 +204,37 @@ def _main_tree(tmp_path: Path) -> Path:
     with tarfile.open(tar) as tf:
         tf.extractall(dest, filter="data")
     return dest
+
+
+# Appended to a copy of this tree's gate: text with "sudo" is no longer
+# denied or asked about, and normalize_for_deny is the same.
+LAXER_VERDICT = """
+_real_text_rules = SafetyGate.text_rules
+SafetyGate.text_rules = lambda self, text: None if "sudo" in text else _real_text_rules(self, text)
+"""
+# Or normalize_for_deny drops "sudo", so the deny check stops seeing it.
+LAXER_READING = """
+_real_normalize_for_deny = normalize_for_deny
+normalize_for_deny = lambda text: _real_normalize_for_deny(text).replace("sudo", "")
+"""
+
+
+@pytest.mark.parametrize("patch", [LAXER_VERDICT, LAXER_READING], ids=["verdict", "reading"])
+def test_the_tree_probe_reports_a_laxer_tree(tmp_path, patch):
+    # The cross-tree check needs no git ref here: this tree is main, and a
+    # copy with a deliberately laxer gate is the change.
+    laxer = tmp_path / "laxer"
+    shutil.copytree(ROOT / "src", laxer / "src", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    gate_file = laxer / GATE_FILE
+    gate_file.write_text(gate_file.read_text(encoding="utf-8") + patch, encoding="utf-8")
+    texts = probe.dollar_quote_cases() + probe.ordinary_text()
+    r = probe.probe(ROOT, laxer, list(dict.fromkeys(texts)))
+    assert Path(r["pr_src"]).is_relative_to(laxer.resolve()), r["pr_src"]
+    assert r["laxer"]
+    if patch is LAXER_VERDICT:
+        assert all("sudo" in t for t, *_ in r["laxer"]), r["laxer"][:5]
+    # Escapes such as $'\x73'udo spell it in the reading, not in the text.
+    assert bool(r["changed"]) == (patch is LAXER_READING)
 
 
 def test_this_tree_is_never_laxer_than_mains_tree(tmp_path):

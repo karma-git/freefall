@@ -1,0 +1,55 @@
+{
+  "id": "real-235-notes-groceries",
+  "goal": "make a note called Groceries with milk, eggs and bread",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "note_delete": {
+          "title": "Groceries"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "milk"
+        }
+      },
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "eggs"
+        }
+      },
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "bread"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "note_create": {
+        "title": "Groceries",
+        "body": "milk, eggs and bread"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

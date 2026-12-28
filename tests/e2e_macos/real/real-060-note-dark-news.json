@@ -1,0 +1,109 @@
+{
+  "id": "real-060-note-dark-news",
+  "goal": "make a note called Groceries that says milk, turn on dark mode, and open 127.0.0.1:8080/news.html in Safari",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests: 3 parts, commas and and",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "milk"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      {
+        "safari_url": {
+          "contains": "news.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "note_create": {
+        "title": "Groceries",
+        "body": "milk"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleInterfaceStyle",
+        "type": "string",
+        "value": "Dark"
+      }
+    },
+    {
+      "open_url": {
+        "url": "http://127.0.0.1:8080/news.html"
+      }
+    }
+  ],
+  "timeout_s": 240,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "news.html",
+      "role": "AXTextField"
+    }
+  ],
+  "parts": [
+    {
+      "name": "the Groceries note",
+      "check": {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "milk"
+        }
+      },
+      "named_by": [
+        "groceries",
+        "note"
+      ]
+    },
+    {
+      "name": "dark mode",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      "named_by": [
+        "dark"
+      ]
+    },
+    {
+      "name": "the news page",
+      "check": {
+        "safari_url": {
+          "contains": "news.html"
+        }
+      },
+      "named_by": [
+        "news"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 //! Python `str` operations the brain's parsers rely on, with Python's
 //! character tables: `strip()`, `split()`, `isprintable()`, `float()` and
 //! `int()` of decimal digits from any script, `round()` (ties to even),
-//! slicing and `len()` by code point.
+//! slicing and `len()` by code point, and `repr()` of a str or a float.
 
 use crate::pyclass::{DIGIT_VALUES, LOWERED, PRINTABLE_RANGES, SPACE_RANGES};
 
@@ -161,6 +161,31 @@ pub fn round(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
+/// `repr(x)` for a float: the shortest digits that read back as `x`, as
+/// Python writes them. Rust's `{:?}` picks the same digits and switches to an
+/// exponent at the same sizes (below 1e-4, from 1e16 on); Python writes the
+/// exponent with a sign and at least two digits (`1e+16`, `1e-05`), and
+/// `nan`, `inf` and `-inf` in lower case.
+pub fn float_repr(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    let s = format!("{x:?}");
+    match s.split_once('e') {
+        None => s,
+        Some((mantissa, exp)) => {
+            let (sign, digits) = match exp.strip_prefix('-') {
+                Some(d) => ('-', d),
+                None => ('+', exp),
+            };
+            format!("{mantissa}e{sign}{digits:0>2}")
+        }
+    }
+}
+
 /// `repr(s)` for a str: single quotes unless the text has a single quote and
 /// no double quote; backslash escapes for the quote, `\`, `\t`, `\n`, `\r`;
 /// `\xhh`, `\uhhhh` or `\Uhhhhhhhh` for what `isprintable()` refuses.
@@ -195,6 +220,28 @@ pub fn repr(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn float_repr_like_python() {
+        for (x, want) in [
+            (60.0, "60.0"),
+            (0.6, "0.6"),
+            (-1.0, "-1.0"),
+            (-0.0, "-0.0"),
+            (0.015, "0.015"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000.0"),
+            (1e-4, "0.0001"),
+            (1e-5, "1e-05"),
+            (-5e-324, "-5e-324"),
+            (f64::MAX, "1.7976931348623157e+308"),
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            assert_eq!(float_repr(x), want);
+        }
+    }
 
     #[test]
     fn lower_like_python() {

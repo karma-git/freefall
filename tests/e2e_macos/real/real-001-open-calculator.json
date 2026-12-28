@@ -1,0 +1,32 @@
+{
+  "id": "real-001-open-calculator",
+  "goal": "open calculator",
+  "app": "Calculator",
+  "tags": [
+    "calculator",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "a published list of ten everyday spoken requests, 17 Dec 2026 (Freefall 0.3.0 scored 3 of 10)",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Calculator"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calculator"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

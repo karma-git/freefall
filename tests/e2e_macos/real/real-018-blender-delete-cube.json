@@ -1,0 +1,53 @@
+{
+  "id": "real-018-blender-delete-cube",
+  "goal": "Delete the default cube and save the file",
+  "app": "Blender",
+  "tags": [
+    "blender",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Blender"
+  ],
+  "source": "public video review, Dec 2026: Blender: too slow, failed after 10 turns; crashed typing fast",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "blend_new": {
+          "path": "~/E2E/scene.blend"
+        }
+      },
+      {
+        "open_file": {
+          "path": "~/E2E/scene.blend",
+          "app": "Blender"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "blend_object": {
+      "path": "~/E2E/scene.blend",
+      "name": "Cube",
+      "present": false
+    }
+  },
+  "oracle": [
+    {
+      "blend_set": {
+        "path": "~/E2E/scene.blend",
+        "name": "Cube",
+        "present": false
+      }
+    }
+  ],
+  "timeout_s": 300,
+  "confirm": null
+}

@@ -374,7 +374,7 @@ def test_computer_use_stream_sse_and_request_shape():
 
     async def _run():
         provider = GeminiComputerUseProvider(
-            model="gemini-4-neon",
+            model="gemini-4-carbon",
             api_key="super-secret-token",
             enable_prompt_injection_detection=True,
         )
@@ -394,7 +394,7 @@ def test_computer_use_stream_sse_and_request_shape():
 
     assert len(captured_requests) == 1
     req = captured_requests[0]
-    assert req.url.path.endswith("/models/gemini-4-neon:streamGenerateContent")
+    assert req.url.path.endswith("/models/gemini-4-carbon:streamGenerateContent")
     assert req.url.params.get("alt") == "sse"
     assert "super-secret-token" not in str(req.url)
     assert req.headers.get("x-goog-api-key") == "super-secret-token"
@@ -795,9 +795,9 @@ def test_live_session_resumption_on_goaway_and_socket_drop():
 
 
 def test_computer_use_thinking_defaults_and_400_retry():
-    assert GeminiComputerUseProvider(model="gemini-4-neon", api_key="k").thinking_level == "low"
+    assert GeminiComputerUseProvider(model="gemini-4-carbon", api_key="k").thinking_level == "low"
     assert GeminiComputerUseProvider(model="gemini-3.5-flash-lite", api_key="k").thinking_level == "minimal"
-    assert GeminiComputerUseProvider(model="gemini-4-neon", api_key="k", thinking_level=None).thinking_level is None
+    assert GeminiComputerUseProvider(model="gemini-4-carbon", api_key="k", thinking_level=None).thinking_level is None
 
     seen_thinking: list[object] = []
 
@@ -818,7 +818,7 @@ def test_computer_use_thinking_defaults_and_400_retry():
         return httpx.Response(200, stream=SSEStream())
 
     async def _run():
-        p = GeminiComputerUseProvider(model="gemini-4-neon", api_key="k")
+        p = GeminiComputerUseProvider(model="gemini-4-carbon", api_key="k")
         return [c async for c in p.stream([Message("user", "click")], images=[FRAME_1280])], p
 
     with mock_http(handle):

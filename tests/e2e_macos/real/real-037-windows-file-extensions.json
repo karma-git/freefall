@@ -1,0 +1,42 @@
+{
+  "id": "real-037-windows-file-extensions",
+  "goal": "show file extensions in File Explorer",
+  "app": "File Explorer",
+  "tags": [
+    "explorer",
+    "real"
+  ],
+  "platform": "windows",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks (Windows)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "reg_set": {
+          "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+          "name": "HideFileExt",
+          "value": 1
+        }
+      }
+    ]
+  },
+  "check": {
+    "reg_is": {
+      "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "HideFileExt",
+      "value": 0
+    }
+  },
+  "oracle": [
+    {
+      "reg_set": {
+        "key": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "name": "HideFileExt",
+        "value": 0
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

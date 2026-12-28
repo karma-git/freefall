@@ -1,0 +1,50 @@
+{
+  "id": "real-022-scroll-textedit",
+  "goal": "scroll down",
+  "app": "TextEdit",
+  "tags": [
+    "textedit",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "public issue #2673: a Background scroll never moves the page (Safari, TextEdit, Chrome)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "write_file": {
+          "path": "~/Documents/long.txt",
+          "text": "Line 1 of a long document.\nLine 2 of a long document.\nLine 3 of a long document.\nLine 4 of a long document.\nLine 5 of a long document.\nLine 6 of a long document.\nLine 7 of a long document.\nLine 8 of a long document.\nLine 9 of a long document.\nLine 10 of a long document.\nLine 11 of a long document.\nLine 12 of a long document.\nLine 13 of a long document.\nLine 14 of a long document.\nLine 15 of a long document.\nLine 16 of a long document.\nLine 17 of a long document.\nLine 18 of a long document.\nLine 19 of a long document.\nLine 20 of a long document.\nLine 21 of a long document.\nLine 22 of a long document.\nLine 23 of a long document.\nLine 24 of a long document.\nLine 25 of a long document.\nLine 26 of a long document.\nLine 27 of a long document.\nLine 28 of a long document.\nLine 29 of a long document.\nLine 30 of a long document.\nLine 31 of a long document.\nLine 32 of a long document.\nLine 33 of a long document.\nLine 34 of a long document.\nLine 35 of a long document.\nLine 36 of a long document.\nLine 37 of a long document.\nLine 38 of a long document.\nLine 39 of a long document.\nLine 40 of a long document.\nLine 41 of a long document.\nLine 42 of a long document.\nLine 43 of a long document.\nLine 44 of a long document.\nLine 45 of a long document.\nLine 46 of a long document.\nLine 47 of a long document.\nLine 48 of a long document.\nLine 49 of a long document.\nLine 50 of a long document.\nLine 51 of a long document.\nLine 52 of a long document.\nLine 53 of a long document.\nLine 54 of a long document.\nLine 55 of a long document.\nLine 56 of a long document.\nLine 57 of a long document.\nLine 58 of a long document.\nLine 59 of a long document.\nLine 60 of a long document.\nLine 61 of a long document.\nLine 62 of a long document.\nLine 63 of a long document.\nLine 64 of a long document.\nLine 65 of a long document.\nLine 66 of a long document.\nLine 67 of a long document.\nLine 68 of a long document.\nLine 69 of a long document.\nLine 70 of a long document.\nLine 71 of a long document.\nLine 72 of a long document.\nLine 73 of a long document.\nLine 74 of a long document.\nLine 75 of a long document.\nLine 76 of a long document.\nLine 77 of a long document.\nLine 78 of a long document.\nLine 79 of a long document.\nLine 80 of a long document.\nLine 81 of a long document.\nLine 82 of a long document.\nLine 83 of a long document.\nLine 84 of a long document.\nLine 85 of a long document.\nLine 86 of a long document.\nLine 87 of a long document.\nLine 88 of a long document.\nLine 89 of a long document.\nLine 90 of a long document.\nLine 91 of a long document.\nLine 92 of a long document.\nLine 93 of a long document.\nLine 94 of a long document.\nLine 95 of a long document.\nLine 96 of a long document.\nLine 97 of a long document.\nLine 98 of a long document.\nLine 99 of a long document.\nLine 100 of a long document.\nLine 101 of a long document.\nLine 102 of a long document.\nLine 103 of a long document.\nLine 104 of a long document.\nLine 105 of a long document.\nLine 106 of a long document.\nLine 107 of a long document.\nLine 108 of a long document.\nLine 109 of a long document.\nLine 110 of a long document.\nLine 111 of a long document.\nLine 112 of a long document.\nLine 113 of a long document.\nLine 114 of a long document.\nLine 115 of a long document.\nLine 116 of a long document.\nLine 117 of a long document.\nLine 118 of a long document.\nLine 119 of a long document.\nLine 120 of a long document.\nLine 121 of a long document.\nLine 122 of a long document.\nLine 123 of a long document.\nLine 124 of a long document.\nLine 125 of a long document.\nLine 126 of a long document.\nLine 127 of a long document.\nLine 128 of a long document.\nLine 129 of a long document.\nLine 130 of a long document.\nLine 131 of a long document.\nLine 132 of a long document.\nLine 133 of a long document.\nLine 134 of a long document.\nLine 135 of a long document.\nLine 136 of a long document.\nLine 137 of a long document.\nLine 138 of a long document.\nLine 139 of a long document.\nLine 140 of a long document.\nLine 141 of a long document.\nLine 142 of a long document.\nLine 143 of a long document.\nLine 144 of a long document.\nLine 145 of a long document.\nLine 146 of a long document.\nLine 147 of a long document.\nLine 148 of a long document.\nLine 149 of a long document.\nLine 150 of a long document.\nLine 151 of a long document.\nLine 152 of a long document.\nLine 153 of a long document.\nLine 154 of a long document.\nLine 155 of a long document.\nLine 156 of a long document.\nLine 157 of a long document.\nLine 158 of a long document.\nLine 159 of a long document.\nLine 160 of a long document.\nLine 161 of a long document.\nLine 162 of a long document.\nLine 163 of a long document.\nLine 164 of a long document.\nLine 165 of a long document.\nLine 166 of a long document.\nLine 167 of a long document.\nLine 168 of a long document.\nLine 169 of a long document.\nLine 170 of a long document.\nLine 171 of a long document.\nLine 172 of a long document.\nLine 173 of a long document.\nLine 174 of a long document.\nLine 175 of a long document.\nLine 176 of a long document.\nLine 177 of a long document.\nLine 178 of a long document.\nLine 179 of a long document.\nLine 180 of a long document.\nLine 181 of a long document.\nLine 182 of a long document.\nLine 183 of a long document.\nLine 184 of a long document.\nLine 185 of a long document.\nLine 186 of a long document.\nLine 187 of a long document.\nLine 188 of a long document.\nLine 189 of a long document.\nLine 190 of a long document.\nLine 191 of a long document.\nLine 192 of a long document.\nLine 193 of a long document.\nLine 194 of a long document.\nLine 195 of a long document.\nLine 196 of a long document.\nLine 197 of a long document.\nLine 198 of a long document.\nLine 199 of a long document.\nLine 200 of a long document.\nLine 201 of a long document.\nLine 202 of a long document.\nLine 203 of a long document.\nLine 204 of a long document.\nLine 205 of a long document.\nLine 206 of a long document.\nLine 207 of a long document.\nLine 208 of a long document.\nLine 209 of a long document.\nLine 210 of a long document.\nLine 211 of a long document.\nLine 212 of a long document.\nLine 213 of a long document.\nLine 214 of a long document.\nLine 215 of a long document.\nLine 216 of a long document.\nLine 217 of a long document.\nLine 218 of a long document.\nLine 219 of a long document.\nLine 220 of a long document.\nLine 221 of a long document.\nLine 222 of a long document.\nLine 223 of a long document.\nLine 224 of a long document.\nLine 225 of a long document.\nLine 226 of a long document.\nLine 227 of a long document.\nLine 228 of a long document.\nLine 229 of a long document.\nLine 230 of a long document.\nLine 231 of a long document.\nLine 232 of a long document.\nLine 233 of a long document.\nLine 234 of a long document.\nLine 235 of a long document.\nLine 236 of a long document.\nLine 237 of a long document.\nLine 238 of a long document.\nLine 239 of a long document.\nLine 240 of a long document.\nLine 241 of a long document.\nLine 242 of a long document.\nLine 243 of a long document.\nLine 244 of a long document.\nLine 245 of a long document.\nLine 246 of a long document.\nLine 247 of a long document.\nLine 248 of a long document.\nLine 249 of a long document.\nLine 250 of a long document.\nLine 251 of a long document.\nLine 252 of a long document.\nLine 253 of a long document.\nLine 254 of a long document.\nLine 255 of a long document.\nLine 256 of a long document.\nLine 257 of a long document.\nLine 258 of a long document.\nLine 259 of a long document.\nLine 260 of a long document.\nLine 261 of a long document.\nLine 262 of a long document.\nLine 263 of a long document.\nLine 264 of a long document.\nLine 265 of a long document.\nLine 266 of a long document.\nLine 267 of a long document.\nLine 268 of a long document.\nLine 269 of a long document.\nLine 270 of a long document.\nLine 271 of a long document.\nLine 272 of a long document.\nLine 273 of a long document.\nLine 274 of a long document.\nLine 275 of a long document.\nLine 276 of a long document.\nLine 277 of a long document.\nLine 278 of a long document.\nLine 279 of a long document.\nLine 280 of a long document.\nLine 281 of a long document.\nLine 282 of a long document.\nLine 283 of a long document.\nLine 284 of a long document.\nLine 285 of a long document.\nLine 286 of a long document.\nLine 287 of a long document.\nLine 288 of a long document.\nLine 289 of a long document.\nLine 290 of a long document.\nLine 291 of a long document.\nLine 292 of a long document.\nLine 293 of a long document.\nLine 294 of a long document.\nLine 295 of a long document.\nLine 296 of a long document.\nLine 297 of a long document.\nLine 298 of a long document.\nLine 299 of a long document.\nLine 300 of a long document.\n"
+        }
+      },
+      {
+        "open_file": {
+          "path": "~/Documents/long.txt",
+          "app": "TextEdit"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 2
+        }
+      }
+    ]
+  },
+  "check": {
+    "ax_scrolled": {
+      "app": "TextEdit"
+    }
+  },
+  "oracle": [
+    {
+      "ax_scroll": {
+        "app": "TextEdit"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

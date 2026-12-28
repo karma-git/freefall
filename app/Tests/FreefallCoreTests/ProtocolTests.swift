@@ -18,6 +18,20 @@ import Testing
         #expect(p.mode == "background")
     }
 
+    /// A brain on a Windows PC reads a session.create without `platform` as a
+    /// Windows client and checks Windows key combos, so Cmd+Delete would not
+    /// ask (public #511). The Mac app names its platform in every mode.
+    @Test func sessionCreateNamesMacOS() throws {
+        let d = DisplayInfo(id: 1, widthPt: 100, heightPt: 100, scale: 2, originX: 0, originY: 0)
+        for mode in InputMode.allCases {
+            let create = SessionCreate(displays: [d], mode: mode, inputBackend: "ax+pid")
+            let env = Envelope(type: EventType.sessionCreate, session: nil, ts: 0.0, data: try JSONValue.from(create))
+            let obj = try JSONSerialization.jsonObject(with: Data(try env.encoded().utf8)) as? [String: Any]
+            let data = obj?["data"] as? [String: Any]
+            #expect(data?["platform"] as? String == "macos", "\(mode)")
+        }
+    }
+
     @Test func decodeBrainCommands() throws {
         let text = """
         {"type":"computer.commands","id":"evt_1","session":"s_1","ts":12.5,

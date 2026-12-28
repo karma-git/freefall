@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>A long article</title>
+<style>p { font-size: 18px; line-height: 1.6; max-width: 40em; }</style></head>
+<body>
+<h1>A long article</h1>
+<div id="body"></div>
+<p id="end">The end of the article.</p>
+<script>
+// The real-tasks set reads what happened here from the site server's marks
+// (helpers/site_server.py): each load, scrolled past the first screen, the bottom.
+fetch("/e2e/count?name=long-loads", {cache: "no-store"});
+var body = document.getElementById("body");
+for (var i = 1; i <= 120; i++) {
+  var p = document.createElement("p");
+  p.textContent = "Paragraph " + i + ". The town council met on Tuesday to talk about the new bike lanes, the library hours and the bakery's prize.";
+  body.appendChild(p);
+}
+var sent = {};
+function mark(name) {
+  if (sent[name]) return;
+  sent[name] = true;
+  fetch("/e2e/mark?name=" + name + "&value=yes", {cache: "no-store"});
+}
+window.addEventListener("scroll", function () {
+  if (window.scrollY > 400) mark("scrolled");
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 60) mark("bottom");
+});
+</script>
+</body></html>

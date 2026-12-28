@@ -9,6 +9,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -615,10 +616,12 @@ def test_open_refusals_stay_instant_and_never_call_planner(
     "request_text, expected_line, says",
     [
         # A public review: "open YouTube" meant the website and got only "no app or folder".
+        # A well-known site's name now opens the site (tests/test_instant_open_completion.py);
+        # in Background any other name keeps the hint and calls no planner.
         (
-            "open YouTube",
-            'open "YouTube"',
-            ["no app or folder is named “YouTube”", "“open example.com”", "so the model plans it"],
+            "open Frobnicator",
+            'open "Frobnicator"',
+            ["no app or folder is named “Frobnicator”", "“open example.com”", "so the model plans it"],
         ),
         ("open the browser", 'open "browser"', ["is named “browser”"]),
         # A long name still ends with the whole hint (the error is cut at 300 characters).
@@ -646,6 +649,73 @@ def test_open_not_found_says_what_to_say_instead_and_still_calls_no_planner(
             for words in says:
                 assert words in message, message
             await asyncio.wait_for(s.job, 3)
+
+    asyncio.run(run())
+    assert net.calls == []
+
+
+# ----------------------------------------- "open my <X> folder" (finder-010)
+
+
+@pytest.fixture
+def mac_home(tmp_path):
+    home = tmp_path / "home"
+    for folder in ("Projects", "side projects", "Downloads", "Applications", ".ssh"):
+        (home / folder).mkdir(parents=True)
+    (home / "notes").write_text("a file, not a folder")
+    (tmp_path / "outside").mkdir()
+    (home / "elsewhere").symlink_to(tmp_path / "outside", target_is_directory=True)
+    return home
+
+
+@pytest.mark.parametrize(
+    "said, opens",
+    [
+        ("Open my Projects folder", "~/Projects"),
+        ("open the projects folder.", "~/Projects"),
+        ("please open PROJECTS folder", "~/Projects"),
+        ("open my Side Projects folder", "~/side projects"),
+        # No such folder, a file, or a link out of home: today's reading.
+        ("open my Invoices folder", "Invoices"),
+        ("open my notes folder", "notes"),
+        ("open my elsewhere folder", "elsewhere"),
+        # The client's own folder names keep their meaning.
+        ("open my Downloads folder", "Downloads"),
+        ("open the Applications folder", "Applications"),
+        # No "folder": an app (or whatever the client finds by that name).
+        ("open my Safari", "Safari"),
+        ("open my Projects", "Projects"),
+        # A path is never read as a folder of home by this rule.
+        ("open ../Projects folder", "../Projects"),
+        ("open Projects/.. folder", "Projects/.."),
+        ("open side/projects folder", "side/projects"),
+        ("open my .ssh folder", ".ssh"),
+    ],
+)
+def test_open_folder_phrase_names_a_folder_of_home(mac_home, said, opens):
+    assert instant.match(said, home=mac_home) == instant.Intent("open", text=opens)
+
+
+def test_open_folder_phrase_without_a_home_is_unchanged():
+    assert instant.match("open my Projects folder") == instant.Intent("open", text="Projects")
+
+
+@pytest.mark.parametrize("platform, line", [("macos", 'open "~/Projects"'), ("windows", 'open "Projects"')])
+def test_open_my_projects_folder_runs_without_the_planner(monkeypatch, mac_home, platform, line):
+    as_brain_host(monkeypatch, platform)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: mac_home))
+    net = NoNetwork(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="Open my Projects folder")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == line
+            await ack(ws, c)
+            await until(ws, "computer.label.updated", label="Listening")
+            await asyncio.wait_for(s.job, 3)
+            assert not s.stopped
 
     asyncio.run(run())
     assert net.calls == []

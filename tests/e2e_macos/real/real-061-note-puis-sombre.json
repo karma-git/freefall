@@ -1,0 +1,83 @@
+{
+  "id": "real-061-note-puis-sombre",
+  "goal": "Crée une note Courses qui dit du lait, puis passe en mode sombre",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "french",
+    "multi-step",
+    "compound"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: compound requests in French: puis",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "all": [
+      {
+        "note_exists": {
+          "title": "Courses",
+          "contains": "lait"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "note_create": {
+        "title": "Courses",
+        "body": "du lait"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleInterfaceStyle",
+        "type": "string",
+        "value": "Dark"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "la note Courses",
+      "check": {
+        "note_exists": {
+          "title": "Courses",
+          "contains": "lait"
+        }
+      },
+      "named_by": [
+        "courses",
+        "note"
+      ]
+    },
+    {
+      "name": "le mode sombre",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      "named_by": [
+        "sombre",
+        "dark"
+      ]
+    }
+  ]
+}

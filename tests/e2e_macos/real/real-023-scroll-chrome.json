@@ -1,0 +1,53 @@
+{
+  "id": "real-023-scroll-chrome",
+  "goal": "scroll down",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "public issue #2673 (Chrome)",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/E2E/site-marks"
+        }
+      },
+      {
+        "browser_open": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/long.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 3
+        }
+      }
+    ]
+  },
+  "check": {
+    "file_is": {
+      "path": "~/E2E/site-marks/scrolled",
+      "text": "yes"
+    }
+  },
+  "oracle": [
+    {
+      "write_file": {
+        "path": "~/E2E/site-marks/scrolled",
+        "text": "yes"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

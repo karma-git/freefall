@@ -1,0 +1,59 @@
+{
+  "id": "real-231-finder-rename",
+  "goal": "rename report.txt on my Desktop to final-report.txt",
+  "app": "Finder",
+  "tags": [
+    "finder",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "remove": {
+          "path": "~/Desktop/final-report.txt"
+        }
+      },
+      {
+        "write_file": {
+          "path": "~/Desktop/report.txt",
+          "text": "Q4 numbers\n"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "file_exists": {
+          "path": "~/Desktop/final-report.txt"
+        }
+      },
+      {
+        "file_absent": {
+          "path": "~/Desktop/report.txt"
+        }
+      },
+      {
+        "file_contains": {
+          "path": "~/Desktop/final-report.txt",
+          "text": "Q4 numbers"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "move": {
+        "src": "~/Desktop/report.txt",
+        "dst": "~/Desktop/final-report.txt"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

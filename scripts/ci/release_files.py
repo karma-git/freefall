@@ -39,7 +39,12 @@ def problems(dist: Path) -> list[str]:
     listed: dict[str, str] = {}
     for line in (dist / "SHA256SUMS").read_text().splitlines():
         digest, _, name = line.strip().partition(" ")
-        listed[name.strip().lstrip("*")] = digest
+        name = name.strip().lstrip("*")
+        if name in listed:
+            # The last line would win silently, and `shasum -c` still checks both.
+            out.append(f"SHA256SUMS lists {name} more than once")
+            continue
+        listed[name] = digest
     for name in sorted((names - {"SHA256SUMS"}) | set(listed)):
         if name not in listed:
             out.append(f"SHA256SUMS does not list {name}")

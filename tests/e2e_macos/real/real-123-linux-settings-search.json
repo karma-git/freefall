@@ -1,0 +1,41 @@
+{
+  "id": "real-123-linux-settings-search",
+  "goal": "search Settings for keyboard",
+  "app": "Settings",
+  "tags": [
+    "settings",
+    "real",
+    "keyboard",
+    "navigation"
+  ],
+  "platform": "linux",
+  "needs": [
+    "GNOME"
+  ],
+  "source": "keyboard first (v0.4.0): Linux: the GNOME Settings search, then the result",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "window_open": {
+      "app": "Settings",
+      "title": "Keyboard"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Settings"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Settings",
+        "title": "Keyboard"
+      }
+    }
+  ],
+  "timeout_s": 90,
+  "confirm": null
+}

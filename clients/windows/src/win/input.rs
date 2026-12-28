@@ -215,10 +215,13 @@ fn child_windows(
 /// password field.
 pub(super) fn focus_window(target: TargetBinding) -> Result<HWND, String> {
     let windows = probe::windows();
-    let top = winlist::paint_order(&windows, target)
-        .last()
-        .map(|(h, _)| probe::hwnd(*h))
-        .ok_or("off_target_window")?;
+    // File Explorer: its folder window, not the taskbar on top (public #3285).
+    let top = winlist::shared_windows(winlist::paint_order(&windows, target), |hwnd| {
+        probe::class_name(probe::hwnd(hwnd))
+    })
+    .last()
+    .map(|(h, _)| probe::hwnd(*h))
+    .ok_or("off_target_window")?;
     // A Store app's input thread is its CoreWindow's, not the frame host's.
     let top = probe::hwnd(probe::owner_of(top).1);
     // SAFETY: plain queries on a window of the target.
@@ -254,10 +257,13 @@ fn key_target(
     last_clicked: Option<(TargetBinding, isize)>,
 ) -> Result<winlist::KeyTarget, String> {
     let windows = probe::windows();
-    let top = winlist::paint_order(&windows, target)
-        .last()
-        .map(|(h, _)| probe::hwnd(*h))
-        .ok_or("off_target_window")?;
+    // File Explorer: its folder window, not the taskbar on top (public #3285).
+    let top = winlist::shared_windows(winlist::paint_order(&windows, target), |hwnd| {
+        probe::class_name(probe::hwnd(hwnd))
+    })
+    .last()
+    .map(|(h, _)| probe::hwnd(*h))
+    .ok_or("off_target_window")?;
     // A Store app's input thread is its CoreWindow's, not the frame host's.
     let top = probe::hwnd(probe::owner_of(top).1);
     // SAFETY: plain queries on a window of the target.

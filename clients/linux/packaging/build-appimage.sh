@@ -4,8 +4,9 @@
 #
 #   clients/linux/packaging/build-appimage.sh [--no-pipewire]
 #
-# Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev and
-# clang (unless --no-pipewire), curl, sha256sum, tar, file. Every download is
+# Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev,
+# pkg-config and clang (unless --no-pipewire; dpkg-deb too for PipeWire
+# headers older than 1.0), curl, sha256sum, tar, file, objdump (binutils). Every download is
 # pinned and checked against its SHA-256 before use; the brain's Python
 # dependencies are the exact pins in pyproject.toml, wheels only.
 #
@@ -17,7 +18,18 @@ OUT="$ROOT/.scratch/appimage"
 CACHE="$OUT/cache"
 APPDIR="$OUT/Freefall.AppDir"
 FEATURES="--features pipewire"
-[ "${1:-}" = "--no-pipewire" ] && FEATURES=""
+usage() { printf '%s\n' "Usage: $0 [--no-pipewire]"; }
+
+if [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 2
+fi
+case "${1:-}" in
+  "") ;;
+  --no-pipewire) FEATURES="" ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
 
 if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
   echo "build-appimage.sh runs on Linux x86_64 only" >&2
@@ -45,16 +57,41 @@ fetch() { # spec -> prints the verified local path
   echo "$CACHE/$name"
 }
 
+# The release builds on Ubuntu 22.04 for its glibc 2.35. Its PipeWire
+# 0.3.48 headers lack spa_video_info_raw.flags, which libspa-rs 0.9 needs:
+# build against pinned PipeWire 1.0 headers, still linking this system's
+# libpipewire (pipewire-headers.sh prints nothing when they are new enough).
+if [ -n "$FEATURES" ]; then
+  PC=$("$ROOT/clients/linux/packaging/pipewire-headers.sh" "$CACHE/pipewire-1.0-headers")
+  if [ -n "$PC" ]; then
+    export PKG_CONFIG_PATH="$PC${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+    # Those headers say PipeWire 1.0.5, so a crate feature gated on a newer
+    # PipeWire (pipewire's and libspa's v0_3_* features) would build here and
+    # then fail against the users' older library. None may be on.
+    # shellcheck disable=SC2086
+    TREE=$(cargo tree --locked --manifest-path "$ROOT/clients/Cargo.toml" -p freefall-linux $FEATURES -e features --prefix none)
+    if grep -E '^(pipewire|pipewire-sys|libspa|libspa-sys) feature "v[0-9]' <<<"$TREE"; then
+      echo "a PipeWire version feature is on: the 1.0.5 headers would let it build against an older library" >&2
+      exit 1
+    fi
+  fi
+fi
+
 echo "1/6 client (release$( [ -n "$FEATURES" ] && echo ', pipewire'))"
 # No build machine paths in the binary (panic locations, debug strings):
 # the repo, the cargo home and the home directory are remapped. Whichever
 # mapping wins for a path under both, neither real prefix stays.
 CARGO_HOME_DIR=${CARGO_HOME:-$HOME/.cargo}
-export RUSTFLAGS="--remap-path-prefix=$HOME=/build-home --remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$ROOT=/freefall"
+printf -v CARGO_ENCODED_RUSTFLAGS '%s\037%s\037%s' \
+  "--remap-path-prefix=$HOME=/build-home" \
+  "--remap-path-prefix=$CARGO_HOME_DIR=/cargo" \
+  "--remap-path-prefix=$ROOT=/freefall"
+export CARGO_ENCODED_RUSTFLAGS
 # Its own target dir: other RUSTFLAGS would rebuild the normal one.
 export CARGO_TARGET_DIR="$OUT/target"
 # shellcheck disable=SC2086
 cargo build --locked --release --manifest-path "$ROOT/clients/Cargo.toml" -p freefall-linux $FEATURES
+"$ROOT/clients/linux/packaging/check-glibc.sh" "$CARGO_TARGET_DIR/release/freefall-linux" 2.35
 
 echo "2/6 AppDir"
 rm -rf "$APPDIR"

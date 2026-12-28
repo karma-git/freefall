@@ -124,6 +124,9 @@ class OpenAICompatibleProvider:
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+                cost = usage.get("cost")
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
+                    self.timing.cost_usd = float(cost)
         self.timing.mark_done()
 
 

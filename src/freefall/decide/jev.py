@@ -14,7 +14,7 @@ from uuid import uuid4
 import httpx
 
 from ..providers._http import client
-from .base import MalformedDecision
+from .base import MalformedDecision, http_refusal
 from .structured import answers, levels, validate
 
 DECIDE_TIMEOUT = httpx.Timeout(30.0)  # as before, for every phase of the call
@@ -98,10 +98,12 @@ class JevDecider:
         response = await client(self.base_url).post(
             f"{self.base_url}/{path}", json=body, headers=headers, timeout=DECIDE_TIMEOUT
         )
-        response.raise_for_status()
+        label = "OpenRouter Decisions" if self.openrouter else "System One"
+        if response.status_code >= 400:
+            raise http_refusal(label, response)
         try:
             reply = response.json()
-        except ValueError:
+        except (ValueError, RecursionError):
             raise MalformedDecision("System One reply is not JSON") from None
         return systemone_answers(questions, reply, self.name, start)
 

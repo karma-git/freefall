@@ -1,0 +1,54 @@
+{
+  "id": "real-217-github-label-bug",
+  "goal": "show only the issues labeled bug",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "navigation"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://github.com/microsoft/vscode/issues"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 5
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "github.com/microsoft/vscode/issues"
+      ],
+      "url_any": [
+        "label%3abug",
+        "label:bug",
+        "label%3a%22bug%22",
+        "label:%22bug%22"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://github.com/microsoft/vscode/issues?q=is%3Aissue+is%3Aopen+label%3Abug"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

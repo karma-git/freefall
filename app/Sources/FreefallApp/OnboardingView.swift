@@ -54,7 +54,7 @@ struct OnboardingView: View {
     }
 
     var facts: OnboardingFlow.Facts {
-        OnboardingFlow.Facts(consentCovered: state.disclosureAccepted, permissionsGranted: grantedCount == 3)
+        OnboardingFlow.Facts(consentCovered: state.disclosureAccepted, permissionsGranted: allNeededGranted)
     }
 
     var body: some View {
@@ -283,7 +283,7 @@ struct OnboardingView: View {
 
     var footerNote: String? {
         switch flow.step {
-        case .permissions: return "\(grantedCount) of 3 allowed"
+        case .permissions: return "\(grantedCount) of \(neededCount) allowed"
         case .practice where !flow.canFinish(facts): return "Agree to what is sent first"
         default: return nil
         }
@@ -298,7 +298,11 @@ struct OnboardingView: View {
         case .agent: return Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
         case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
         case .permissions:
-            return grantedCount == 3
+            if allNeededGranted && !grants.allSatisfy({ $0 }) {
+                return Copy(title: "Ready for Background and Guide",
+                            subtitle: "Input Monitoring is only for Drive and Live. Turn it on now, or later if you use them.")
+            }
+            return allNeededGranted
                 ? Copy(title: "All allowed", subtitle: "Freefall can see, hear and act. Nothing more to do here.")
                 : Copy(title: "Let Freefall see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
         case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
@@ -379,8 +383,20 @@ struct OnboardingView: View {
     var axGranted: Bool { previewGrants?[0] ?? perms.accessibility }
     var screenGranted: Bool { previewGrants?[1] ?? perms.screen }
     var micGranted: Bool { previewGrants?[2] ?? (mic.status == .authorized) }
-    var grants: [Bool] { [axGranted, screenGranted, micGranted] }
-    var grantedCount: Int { grants.filter { $0 }.count }
+    /// Read on every render: the permissions model publishes each second (an
+    /// assignment publishes even when the value is the same), so the page
+    /// picks up a switch turned on in System Settings.
+    var listenGranted: Bool {
+        if let g = previewGrants { return g.count > 3 ? g[3] : !g.contains(false) }
+        return CGPreflightListenEventAccess()
+    }
+    var grants: [Bool] { [axGranted, screenGranted, micGranted, listenGranted] }
+    /// Input Monitoring counts once Drive is allowed or Live is on.
+    var driveOrLive: Bool { state.driveConsent || state.live }
+    var needed: [OnboardingPermission] { OnboardingPermission.needed(driveOrLive: driveOrLive) }
+    var neededCount: Int { needed.count }
+    var grantedCount: Int { needed.filter { grants[$0.rawValue] }.count }
+    var allNeededGranted: Bool { OnboardingPermission.allNeededGranted(grants, driveOrLive: driveOrLive) }
 
     struct PermissionInfo {
         let icon, name, why, pane: String
@@ -393,12 +409,16 @@ struct OnboardingView: View {
                        why: "See your screen, so it knows where to click.", pane: "Privacy_ScreenCapture"),
         PermissionInfo(icon: "mic.fill", name: "Microphone",
                        why: "Hear you while you hold the talk keys.", pane: "Privacy_Microphone"),
+        PermissionInfo(icon: "keyboard", name: "Input Monitoring",
+                       why: "Drive and Live only: notice when you touch the mouse or keyboard, so Freefall stops at once.",
+                       pane: "Privacy_ListenEvent"),
     ]
 
     @ViewBuilder var permissionsStep: some View {
-        let focus = PermissionFocus.rows(grants)
+        let optional = Set(OnboardingPermission.allCases.filter { !needed.contains($0) }.map(\.rawValue))
+        let focus = PermissionFocus.rows(grants, optional: optional)
         VStack(spacing: 10) {
-            ForEach(0..<3, id: \.self) { i in
+            ForEach(0..<Self.permissionInfo.count, id: \.self) { i in
                 if focus[i] == .done {
                     permissionDone(Self.permissionInfo[i])
                 } else {
@@ -406,7 +426,7 @@ struct OnboardingView: View {
                 }
             }
         }
-        if grantedCount < 3 {
+        if !allNeededGranted {
             Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
                 .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
@@ -430,7 +450,8 @@ struct OnboardingView: View {
 
     func permissionRow(_ i: Int, current: Bool) -> some View {
         let p = Self.permissionInfo[i]
-        let isMic = i == 2
+        let isMic = i == OnboardingPermission.microphone.rawValue
+        let isListen = i == OnboardingPermission.inputMonitoring.rawValue
         let button = isMic && mic.status == .notDetermined ? "Allow" : "Open Settings"
         let settingsHint = i == 0 ? ControlPermission.settingsHint() : "Opens Privacy & Security > \(p.name). Turn on Freefall there."
         return HStack(spacing: 14) {
@@ -454,6 +475,10 @@ struct OnboardingView: View {
             Button(button) {
                 if isMic {
                     Task { await mic.resolve { PermissionsModel.open(p.pane) } }
+                } else if isListen {
+                    // macOS lists Freefall under Input Monitoring only once it asked.
+                    UserInputTap.ensureListenAccess()
+                    PermissionsModel.open(p.pane)
                 } else {
                     PermissionsModel.open(p.pane)
                 }
@@ -505,7 +530,7 @@ struct OnboardingView: View {
                 Text("Mode").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
                 OBSegments(label: "Mode", options: [(InputMode.background, "Background: acts for you"),
                                                     (.guide, "Guide: points, you click")],
-                           selection: $state.mode)
+                           selection: state.modePick)
             }
             VStack(alignment: .leading, spacing: 6) {
                 safetyRow(lead: HStack(spacing: 4) { OBKeycap(text: "esc", small: true); OBKeycap(text: "esc", small: true) },
@@ -595,7 +620,7 @@ struct OnboardingView: View {
             switch flow.step {
             case .agent, .voice: EmptyView()
             case .share: ShareArt(recipients: state.shownRecipients, privateApp: state.captureMode == .app ? (state.sharedApp ?? "One app") : nil)
-            case .permissions: PermissionsArt(granted: grants)
+            case .permissions: PermissionsArt(granted: Array(grants.prefix(3)))
             case .practice: PracticeStage(phase: guide)
             }
         }

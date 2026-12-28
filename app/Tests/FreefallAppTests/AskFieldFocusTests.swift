@@ -1,4 +1,6 @@
 import AppKit
+import FreefallClient
+import FreefallCore
 import SwiftUI
 import Testing
 @testable import FreefallApp
@@ -58,7 +60,7 @@ import Testing
         let f = try await field(in: window)
         window.makeFirstResponder(nil)
         let center = NotificationCenter()
-        CommandBoxFocus.focusWhenReady(window, wait: 2, isActive: { false }, center: center)
+        CommandBoxFocus.focusWhenReady(window, wait: 2, isActive: { false }, center: center, activate: {}, after: { _, _ in })
         #expect(!CommandBoxFocus.isFocused(f, in: window), "deferred to the next main-queue turn")
         try await Task.sleep(for: .milliseconds(50))
         #expect(CommandBoxFocus.isFocused(f, in: window))
@@ -81,7 +83,7 @@ import Testing
         let f = try await field(in: window)
         window.makeFirstResponder(nil)
         let center = NotificationCenter()
-        CommandBoxFocus.focusWhenReady(window, isActive: { true }, center: center)
+        CommandBoxFocus.focusWhenReady(window, isActive: { true }, center: center, activate: {}, after: { _, _ in })
         try await Task.sleep(for: .milliseconds(50))
         #expect(CommandBoxFocus.isFocused(f, in: window))
         window.makeFirstResponder(nil)
@@ -89,4 +91,169 @@ import Testing
         try await Task.sleep(for: .milliseconds(50))
         #expect(!CommandBoxFocus.isFocused(f, in: window), "no observer when the app was already active")
     }
+
+    /// VS Code in front: macOS did not make Freefall active, so typing went to
+    /// VS Code. Activation is asked once more, and if the field still lacks
+    /// the keyboard after the wait, the app says so. Activation is a seam:
+    /// nothing is activated here.
+    @Test func withoutActivationItIsAskedAgainAndTheMissIsShown() async throws {
+        let suite = "ai.freefall.ask-focus-tests-4"
+        let (window, store) = try makeWindow(suite)
+        defer { window.orderOut(nil); store.removePersistentDomain(forName: suite) }
+        _ = try await field(in: window)
+        var later: [(TimeInterval, () -> Void)] = []
+        var activations = 0
+        var missed = 0
+        CommandBoxFocus.focusWhenReady(window, wait: 2, isActive: { false }, center: NotificationCenter(),
+                                       retryAfter: 0.3, activate: { activations += 1 }, hasKeyboard: { _ in false },
+                                       after: { delay, run in later.append((delay, run)) }, missed: { missed += 1 })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(later.map(\.0) == [0.3, 2])
+        later.forEach { $0.1() }
+        #expect(activations == 0, "a box no longer on screen is not retried")
+        #expect(missed == 0, "the window is not visible in this test")
+        // On screen (not ordered front here; isVisible is the check): the miss is shown.
+        var shown = 0
+        let visible = VisibleWindow(contentViewController: window.contentViewController!)
+        defer { visible.orderOut(nil) }
+        later = []
+        CommandBoxFocus.focusWhenReady(visible, wait: 2, isActive: { false }, center: NotificationCenter(),
+                                       activate: {}, hasKeyboard: { _ in false },
+                                       after: { delay, run in later.append((delay, run)) }, missed: { shown += 1 })
+        try await Task.sleep(for: .milliseconds(50))
+        later.forEach { $0.1() }
+        #expect(shown == 1)
+    }
+
+    /// macOS 14 cooperative activation can be refused while another app
+    /// holds on: activation is asked again every `retryAfter` until the box
+    /// has the keyboard, for at most `wait`, and no more once it has it.
+    @Test func activationIsRetriedUntilTheBoxHasTheKeyboard() async throws {
+        let suite = "ai.freefall.ask-focus-tests-8"
+        let (window, store) = try makeWindow(suite)
+        defer { window.orderOut(nil); store.removePersistentDomain(forName: suite) }
+        _ = try await field(in: window)
+        let visible = VisibleWindow(contentViewController: window.contentViewController!)
+        defer { visible.orderOut(nil) }
+        for grantedAfter in [3, Int.max] {
+            var later: [(TimeInterval, () -> Void)] = []
+            var activations = 0
+            var active = false
+            CommandBoxFocus.focusWhenReady(visible, wait: 2, isActive: { active }, center: NotificationCenter(),
+                                           retryAfter: 0.1,
+                                           activate: { activations += 1; if activations >= grantedAfter { active = true } },
+                                           hasKeyboard: { _ in active },
+                                           after: { delay, run in later.append((delay, run)) }, missed: {})
+            try await Task.sleep(for: .milliseconds(50))
+            var runs = 0
+            while let next = later.first(where: { $0.0 == 0.1 }), runs < 100 {
+                later.removeAll { $0.0 == 0.1 }
+                next.1()
+                runs += 1
+            }
+            #expect(activations == min(grantedAfter, 19), "granted after \(grantedAfter)")
+        }
+    }
+
+    @Test func noMissWhenTheBoxHasTheKeyboard() async throws {
+        let suite = "ai.freefall.ask-focus-tests-5"
+        let (window, store) = try makeWindow(suite)
+        defer { window.orderOut(nil); store.removePersistentDomain(forName: suite) }
+        _ = try await field(in: window)
+        var later: [() -> Void] = []
+        var active = false
+        var missed = 0
+        let visible = VisibleWindow(contentViewController: window.contentViewController!)
+        defer { visible.orderOut(nil) }
+        CommandBoxFocus.focusWhenReady(visible, wait: 2, isActive: { active }, center: NotificationCenter(),
+                                       activate: { active = true }, hasKeyboard: { _ in true },
+                                       after: { _, run in later.append(run) }, missed: { missed += 1 })
+        try await Task.sleep(for: .milliseconds(50))
+        later.forEach { $0() }
+        #expect(active && missed == 0)
+    }
+}
+
+extension AskFieldFocusTests {
+    /// VS Code in front took the front back 0.02 to 0.39 s after Freefall
+    /// became active, and the missed-keyboard note never came: the check was
+    /// skipped once the app had been active at first. It now runs either way.
+    @Test func theMissIsShownEvenWhenTheAppWasActiveAtFirst() async throws {
+        let suite = "ai.freefall.ask-focus-tests-6"
+        let (window, store) = try makeWindow(suite)
+        defer { window.orderOut(nil); store.removePersistentDomain(forName: suite) }
+        _ = try await field(in: window)
+        let visible = VisibleWindow(contentViewController: window.contentViewController!)
+        defer { visible.orderOut(nil) }
+        var active = true
+        var later: [(TimeInterval, () -> Void)] = []
+        var activations = 0
+        var missed = 0
+        CommandBoxFocus.focusWhenReady(visible, wait: 2, isActive: { active }, center: NotificationCenter(),
+                                       activate: { activations += 1 }, hasKeyboard: { _ in false },
+                                       after: { delay, run in later.append((delay, run)) }, missed: { missed += 1 })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(later.map(\.0) == [2], "no activation retry: the app was active")
+        active = false  // VS Code took the front back
+        later.forEach { $0.1() }
+        #expect(missed == 1 && activations == 0)
+    }
+
+    /// The floating box is a non-activating panel: it takes the keyboard
+    /// without Freefall becoming active, so activation is never asked. The
+    /// focus is set again if the box lost the keyboard, and the miss is the
+    /// box without the keyboard, whatever the active app.
+    @Test func theNonActivatingBoxNeverAsksForActivation() async throws {
+        let suite = "ai.freefall.ask-focus-tests-7"
+        let (window, store) = try makeWindow(suite)
+        defer { window.orderOut(nil); store.removePersistentDomain(forName: suite) }
+        _ = try await field(in: window)
+        let visible = VisibleWindow(contentViewController: window.contentViewController!)
+        defer { visible.orderOut(nil) }
+        for keyed in [false, true] {
+            var later: [(TimeInterval, () -> Void)] = []
+            var activations = 0
+            var missed = 0
+            let center = NotificationCenter()
+            CommandBoxFocus.focusWhenReady(visible, wait: 2, activates: false, isActive: { false }, center: center,
+                                           retryAfter: 0.3, activate: { activations += 1 }, hasKeyboard: { _ in keyed },
+                                           after: { delay, run in later.append((delay, run)) }, missed: { missed += 1 })
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(later.map(\.0) == [0.3, 2], "keyed \(keyed)")
+            later.forEach { $0.1() }
+            center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+            #expect(activations == 0, "keyed \(keyed)")
+            #expect(missed == (keyed ? 0 : 1), "keyed \(keyed)")
+        }
+    }
+
+    /// A Drive run clicked the box twice and switched to Dry-run: input
+    /// Freefall posted never reaches the box; a user's does.
+    @Test func theBoxDropsInputFreefallPosted() throws {
+        let key = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: true))
+        let click = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                                         mouseCursorPosition: CGPoint(x: 10, y: 10), mouseButton: .left))
+        for e in [key, click] {
+            let user = try #require(NSEvent(cgEvent: e))
+            #expect(!CommandBoxPanel.drops(user))
+            e.setIntegerValueField(.eventSourceUserData, value: Freefall.eventTag)
+            let ours = try #require(NSEvent(cgEvent: e))
+            #expect(CommandBoxPanel.drops(ours))
+        }
+    }
+
+    /// The floating box's window: made non-activating at creation, and able to become key.
+    @Test func theFloatingBoxIsANonActivatingPanel() {
+        _ = NSApplication.shared
+        let p = CommandBoxPanel.make(size: CGSize(width: 300, height: 120))
+        defer { p.orderOut(nil) }
+        #expect(p.styleMask.contains(.nonactivatingPanel))
+        #expect(p.canBecomeKey && !p.becomesKeyOnlyIfNeeded)
+    }
+}
+
+/// A window that reports itself visible without being ordered front, so no
+/// window appears on the test Mac.
+final class VisibleWindow: NSWindow {
+    override var isVisible: Bool { true }
 }

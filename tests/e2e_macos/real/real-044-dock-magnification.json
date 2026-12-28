@@ -1,0 +1,44 @@
+{
+  "id": "real-044-dock-magnification",
+  "goal": "turn on Dock magnification",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "real"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the request list for v0.4.0: system settings tweaks",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "com.apple.dock",
+          "key": "magnification",
+          "type": "bool",
+          "value": "false"
+        }
+      }
+    ]
+  },
+  "check": {
+    "default_is": {
+      "domain": "com.apple.dock",
+      "key": "magnification",
+      "value": "1"
+    }
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "com.apple.dock",
+        "key": "magnification",
+        "type": "bool",
+        "value": "true"
+      }
+    }
+  ],
+  "timeout_s": 150,
+  "confirm": null
+}

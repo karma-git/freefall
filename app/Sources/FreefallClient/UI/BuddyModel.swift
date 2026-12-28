@@ -6,7 +6,7 @@ import SwiftUI
 
 /// State of the companion and everything around it (label pill, bubble,
 /// confirmation pill, ink). Positions are Quartz global points. Advanced at
-/// 60 Hz by `OverlayController`; views read `pose` and the published fields.
+/// up to 60 Hz by `OverlayController`; views read `pose` and the published fields.
 public final class BuddyModel: ObservableObject {
     public struct Pose: Equatable {
         public var tip: CGPoint = .zero
@@ -65,9 +65,20 @@ public final class BuddyModel: ObservableObject {
         public var start: Double
         public var pausedFor: Double = 0
         public var hoverStart: Double?
+        /// When the user's pointer came to rest on the pill: set by a hover
+        /// or move Freefall did not post, cleared when the pointer leaves or
+        /// Freefall moves it. A click on Now needs `pointerRest` of it.
+        public var restStart: Double?
         public func remaining(at time: Double) -> Double {
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
             return max(0, total - (time - start - paused))
+        }
+
+        /// Whether a click on Now would count at `time` (Freefall's own input
+        /// aside): the pill is `approveSettle` old and the user's pointer has
+        /// rested on it `pointerRest`. The pill dims Now until then.
+        public func armed(at time: Double) -> Bool {
+            time - start >= BuddyModel.approveSettle && restStart.map { time - $0 >= BuddyModel.pointerRest } ?? false
         }
     }
 
@@ -113,6 +124,60 @@ public final class BuddyModel: ObservableObject {
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
+    /// Global frame of the Stop button on the shown label pill or capsule.
+    public var stopRect: CGRect?
+    /// With the companion off: where the fixed capsule sits (Quartz global
+    /// top-left, ActivityIndicator.capsuleOrigin); nil while none is due.
+    @Published public var capsuleOrigin: CGPoint?
+    /// Global frame of the shown capsule, set by the view.
+    public var capsuleRect: CGRect?
+    /// While paused, the label pill keeps the width it had when it was
+    /// acting, so Stop stays under the pointer. Moving onto Stop is a touch
+    /// that pauses the task, and the shorter "Paused" pulled Stop away.
+    public private(set) var holdWidth: CGFloat?
+
+    var shownRect: CGRect? { visible ? pillRect : capsuleRect }
+
+    /// The width to hold after a state change: the shown width when an
+    /// acting pill pauses, the held one through Paused to Stopped, none
+    /// once it leaves the paused state.
+    static func holdWidth(entering s: BuddyState, from old: BuddyState, shown: CGFloat?, held: CGFloat?) -> CGFloat? {
+        guard s == .paused else { return nil }
+        if old == .paused { return held }
+        return acts(old) ? shown : nil
+    }
+
+    static func acts(_ s: BuddyState) -> Bool { s != .idle && s != .listening && s != .paused }
+
+    /// How long the buddy waits after a touch paused it, seconds; it keeps
+    /// waiting while the pointer is over its pill.
+    static let pausedHold = 4.0
+
+    /// The pointer is over the paused pill (with a margin): hold the buddy still.
+    func holdsOverPausedPill(pointer: CGPoint) -> Bool {
+        guard state == .paused, visible, let r = pillRect else { return false }
+        return r.insetBy(dx: -16, dy: -16).contains(pointer)
+    }
+
+    /// What the indicator shows now (ActivityIndicator.kind).
+    public var indicatorKind: ActivityIndicator.Kind {
+        ActivityIndicator.kind(state: state, companionOn: visible, confirmPending: confirm != nil)
+    }
+
+    /// True while something besides the idle breath is animating: flying,
+    /// the mic, a countdown, a bubble, ink, an error shake or a landing
+    /// callback. The overlay steps at 60 Hz then and breathes at 12 Hz
+    /// otherwise (see `OverlayController.stepInterval`).
+    public var wantsFastSteps: Bool {
+        if flight != nil || tracePath != nil || !landing.isEmpty || errorStart != nil { return true }
+        if rawLevel > 0 || ripple != nil { return true }
+        // Wake just before a Guide hold ends so the first spring step back
+        // to a still pointer doesn't span an entire 12 Hz idle tick.
+        if let end = holdUntil, visible, followPointer, end - pose.time <= 0.1 { return true }
+        let current = state
+        if current != .idle && current != .listening && current != .paused { return true }
+        return micLevel > Self.quietLevel || bubble != nil || confirm != nil || burstStart != nil || !ink.isEmpty
+    }
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
 
@@ -123,7 +188,8 @@ public final class BuddyModel: ObservableObject {
     var lastStateChange: Double = 0
     var errorStart: Double?
     var stateReset: Double?
-    var rawLevel: Double = 0
+    private static let quietLevel = 0.001
+    private var rawLevel: Double = 0
 
     public init() {
         let p = Displays.pointer
@@ -141,6 +207,13 @@ public final class BuddyModel: ObservableObject {
 
     public func set(state s: BuddyState, text: String? = nil) {
         let changed = s != state
+        holdWidth = Self.holdWidth(entering: s, from: state, shown: changed && !labelText.isEmpty ? shownRect?.width : nil,
+                                   held: holdWidth)
+        if changed, visible, s == .paused, Self.acts(state) {
+            // The move that paused it is on its way to Stop: the buddy and
+            // its pill wait there instead of following the pointer.
+            holdUntil = max(holdUntil ?? 0, Self.now + Self.pausedHold)
+        }
         state = s
         labelText = text ?? s.word
         if changed {
@@ -196,13 +269,20 @@ public final class BuddyModel: ObservableObject {
     /// No approval counts in the first `approveSettle` seconds of a pill: an
     /// input already on its way (a Return from the agent's typed line, a
     /// click near where the pill appears) cannot press it.
-    public static let approveSettle = 0.5
+    public static let approveSettle = 1.0
+    /// A click or key on Now also needs the user's pointer resting on the
+    /// pill this long first. The pill stops just below where the pointer
+    /// was, so a click on its way to the window underneath can cross it;
+    /// resting there pauses the countdown, so this costs no time. Pointer
+    /// moves Freefall posts never count. Cancel, Esc and the time-out never
+    /// wait on it.
+    public static let pointerRest = 0.8
     var clock: () -> Double = { BuddyModel.now }
     /// Why the input being handled now cannot be the user's (it was posted
     /// by Freefall, or the executor is acting), or nil.
     var injectedReason: () -> String? = { BuddyModel.liveInjectedReason() }
     /// Local log lines (approvals and ignored approvals, with their source).
-    public var onLog: ((String) -> Void)?
+    public var onLog: ((LogLine) -> Void)?
 
     static func liveInjectedReason() -> String? {
         if let e = (NSApp as NSApplication?)?.currentEvent, InjectedInput.isOurs(e.cgEvent) {
@@ -211,10 +291,18 @@ public final class BuddyModel: ObservableObject {
         return InjectedInput.shared.posting ? "Freefall was posting input" : nil
     }
 
-    /// Why this approval does not count, or nil.
-    static func approvalRefusal(sinceShown: Double, injected: String?) -> String? {
+    /// Why this approval does not count, or nil. `rested` is how long the
+    /// user's pointer has rested on the pill (nil: it is not resting there);
+    /// a click or key needs `pointerRest` of it.
+    static func approvalRefusal(sinceShown: Double, injected: String?, source: ConfirmSource = .program,
+                                rested: Double? = nil) -> String?
+    {
         if sinceShown < approveSettle { return "it came less than \(approveSettle) s after the pill appeared" }
-        return injected
+        if let injected { return injected }
+        guard source == .click || source == .key else { return nil }
+        guard let rested else { return "the pointer was not resting on the pill" }
+        if rested < pointerRest { return "the pointer rested on the pill less than \(pointerRest) s" }
+        return nil
     }
 
     public func requestConfirm(id: String, summary: String, countdown: Double) {
@@ -223,16 +311,21 @@ public final class BuddyModel: ObservableObject {
         Announcer.shared.announce("Freefall wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
     }
 
-    /// A "no" always counts. A "yes" counts only from the user: never in the
-    /// first `approveSettle` seconds, never from input Freefall posted.
+    /// A "no" always counts, at once. A "yes" counts only from the user:
+    /// never in the first `approveSettle` seconds, never from input Freefall
+    /// posted, and a click or key only once the user's pointer has rested on
+    /// the pill `pointerRest`.
     public func answerConfirm(_ approved: Bool, source: ConfirmSource = .program) {
         guard let c = confirm else { return }
         if approved {
-            if let why = Self.approvalRefusal(sinceShown: clock() - c.start, injected: injectedReason()) {
-                onLog?("confirmation \(c.id): approval by \(source.rawValue) ignored: \(why)")
+            let t = clock()
+            if let why = Self.approvalRefusal(sinceShown: t - c.start, injected: injectedReason(), source: source,
+                                              rested: c.restStart.map { t - $0 })
+            {
+                onLog?("confirmation \(id: c.id): approval by \(public: source.rawValue) ignored: \(public: why)")
                 return
             }
-            onLog?("confirmation \(c.id) approved (\(source.rawValue))")
+            onLog?("confirmation \(id: c.id) approved (\(public: source.rawValue))")
         }
         confirm = nil
         if !approved { cancelPreview() }  // declined or timed out: the previewed line will not run
@@ -240,15 +333,40 @@ public final class BuddyModel: ObservableObject {
         set(state: approved ? .working : .idle)
     }
 
+    /// The pointer is over the pill (`inside`, called on every move) or has
+    /// left it. Any hover pauses the countdown. The rest a click needs starts
+    /// only from a move Freefall did not post; a move it posts restarts it.
     public func hoverConfirm(_ inside: Bool) {
         guard var c = confirm else { return }
-        let t = Self.now
-        if inside, c.hoverStart == nil { c.hoverStart = t }
-        if !inside, let h = c.hoverStart { c.pausedFor += t - h; c.hoverStart = nil }
-        confirm = c
+        let t = clock()
+        if inside {
+            if c.hoverStart == nil { c.hoverStart = t }
+            if injectedReason() != nil { c.restStart = nil } else if c.restStart == nil { c.restStart = t }
+        } else {
+            if let h = c.hoverStart { c.pausedFor += t - h; c.hoverStart = nil }
+            c.restStart = nil
+        }
+        if c != confirm { confirm = c }
     }
 
-    public func setMicLevel(_ level: Double) { rawLevel = min(1, max(0, level)) }
+    /// The overlay's 60 Hz poll: the pointer is or is not over the pill. Off
+    /// it, the rest ends even when AppKit never sent the hover exit (a fast
+    /// move off the pill), so a later click that crosses the pill never
+    /// counts at once.
+    public func pointerPolled(overPill: Bool) {
+        if !overPill { hoverConfirm(false) }
+    }
+
+    // Flights and raw mic input start before the next published pose.
+    let animationStarted = PassthroughSubject<Void, Never>()
+
+    public func setMicLevel(_ level: Double) {
+        // Use the same silence threshold for waking and finishing the
+        // release. Tiny nonzero samples must not keep the meter running.
+        let wasQuiet = rawLevel == 0
+        rawLevel = level > Self.quietLevel ? min(1, level) : 0
+        if wasQuiet && rawLevel > 0 { animationStarted.send() }
+    }
 
     public func draw(_ i: Ink) {
         ink.append(i)
@@ -312,6 +430,7 @@ public final class BuddyModel: ObservableObject {
 
     /// Fly the tip to a global point; `then` runs 50 ms after landing (the click).
     public func fly(to target: CGPoint, then: (() -> Void)? = nil) {
+        animationStarted.send()
         let t = Self.now
         holdUntil = nil
         previewing = false
@@ -361,8 +480,14 @@ public final class BuddyModel: ObservableObject {
         // mic level: 40 ms attack, 180 ms release
         let tau = rawLevel > micLevel ? 0.04 : 0.18
         let lv = micLevel + (rawLevel - micLevel) * (1 - exp(-dt / tau))
-        if abs(lv - micLevel) > 0.002 { micLevel = lv }
+        if abs(lv - micLevel) > 0.002 {
+            micLevel = lv
+        } else if rawLevel == 0 && micLevel != 0 {
+            // Finish the release even when the last step is too small to publish.
+            micLevel = 0
+        }
 
+        if holdsOverPausedPill(pointer: pointer) { holdUntil = max(holdUntil ?? 0, t + 0.5) }
         if let tr = tracePath, t >= tr.start, flight.map({ $0.finished(at: t) }) ?? true {
             flight = nil  // landed on the pen's start
             let done = t >= tr.start + tr.duration

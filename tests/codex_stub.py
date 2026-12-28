@@ -81,6 +81,9 @@ def cli():
     args = sys.argv[1:]
     log({"argv": args, "cwd": os.getcwd(), "env": sorted(os.environ), "path": os.environ.get("PATH", "")})
     top_disabled, args = split_flags(args)
+    if args == ["--version"]:  # find_codex checks a found Codex runs (public #2124)
+        print("codex-cli 0.0.0-stub")
+        return 0
     if args[:2] == ["features", "list"]:
         for f in FEATURES:
             if MODE == "no-shell-feature" and f == "shell_tool":

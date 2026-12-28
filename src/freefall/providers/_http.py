@@ -280,4 +280,10 @@ async def post_json(
             status=resp.status_code,
             retry_after=parse_retry_after(resp.headers.get("retry-after")),
         )
-    return resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise ProviderError(f"invalid JSON from {httpx.URL(url).host}") from None
+    if not isinstance(data, dict):
+        raise ProviderError(f"unexpected response from {httpx.URL(url).host}")
+    return data

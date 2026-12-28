@@ -1,0 +1,58 @@
+{
+  "id": "real-226-docs-new-doc",
+  "goal": "create a new Google Doc called Shopping list",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "real-web",
+    "multi-step"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network",
+    "Google test account"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "open_url": {
+          "url": "https://docs.google.com/document/"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 8
+        }
+      }
+    ]
+  },
+  "check": {
+    "web_page": {
+      "app": "Safari",
+      "url_has": [
+        "docs.google.com/document/d/"
+      ],
+      "title_has": [
+        "shopping list"
+      ]
+    }
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://docs.google.com/document/d/e2e/edit"
+      }
+    },
+    {
+      "title_set": {
+        "app": "Safari",
+        "title": "Shopping list - Google Docs"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null
+}

@@ -1,0 +1,41 @@
+{
+  "id": "real-104-ouvre-chrome",
+  "goal": "ouvre Chrome",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "open-app",
+    "keyboard",
+    "french"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome"
+  ],
+  "source": "the open ladder (v0.4.0): a French verb before the short name",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Google Chrome"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Google Chrome"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Google Chrome"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

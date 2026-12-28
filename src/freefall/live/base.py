@@ -64,7 +64,12 @@ class LiveEvent:
     """One thing that happened in the live session.
 
     kind: transcript_in | transcript_out | audio_out | tool_call | tool_cancel |
-          interrupted | activity | turn_complete | usage | error | closed
+          interrupted | activity | turn_complete | usage | error | closed |
+          transcript_failed (no final transcript is coming for a speech)
+
+    args["item_id"], when a backend sends it on an `activity` start and on a
+    final `transcript_in` or `transcript_failed`, ties the transcript to its
+    speech.
     """
 
     kind: str

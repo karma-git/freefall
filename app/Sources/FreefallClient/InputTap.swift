@@ -26,6 +26,16 @@ public final class UserInputTap {
 
     public init(clock: SessionClock) { self.clock = clock }
 
+    /// Input Monitoring. macOS lists an app under Privacy & Security > Input
+    /// Monitoring only once it has asked: when the preflight says no, ask
+    /// (CGRequestListenEventAccess, which may show the prompt). True when
+    /// listening is allowed now.
+    @discardableResult
+    public static func ensureListenAccess(preflight: () -> Bool = { CGPreflightListenEventAccess() },
+                                          request: () -> Bool = { CGRequestListenEventAccess() }) -> Bool {
+        preflight() || request()
+    }
+
     public static let mask: CGEventMask = {
         let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
                                     .leftMouseUp, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .scrollWheel]

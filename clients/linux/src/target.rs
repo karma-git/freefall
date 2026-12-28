@@ -157,7 +157,9 @@ mod tests {
 
     #[test]
     fn gives_up_on_an_unknown_name_after_the_wait() {
-        let wait = Duration::from_millis(30);
+        // 200 ms, not 30: `calls > 1` needs a second look inside the wait, and
+        // a busy runner could take 30 ms over the first one.
+        let wait = Duration::from_millis(200);
         let start = Instant::now();
         let mut calls = 0;
         let err = resolve_waiting("vim", wait, POLL, || {

@@ -1,0 +1,99 @@
+{
+  "id": "real-081-video-dark-pink",
+  "goal": "switch to Dark mode, then set the accent color to pink",
+  "app": "System Settings",
+  "tags": [
+    "settings",
+    "compound",
+    "real",
+    "video-review"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the tasks from a public video review, Dec 2026 (v0.2): System Settings > Appearance; v0.2 passed in 82 s and clicked Dark again when it was on",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": null
+        }
+      },
+      {
+        "set_default": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleAccentColor",
+          "value": null
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleAccentColor",
+          "value": "6"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleInterfaceStyle",
+        "value": "Dark"
+      }
+    },
+    {
+      "set_default": {
+        "domain": "NSGlobalDomain",
+        "key": "AppleAccentColor",
+        "type": "int",
+        "value": "6"
+      }
+    }
+  ],
+  "timeout_s": 180,
+  "confirm": null,
+  "parts": [
+    {
+      "name": "switch to Dark mode",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleInterfaceStyle",
+          "value": "Dark"
+        }
+      },
+      "named_by": [
+        "dark"
+      ]
+    },
+    {
+      "name": "set the accent color to pink",
+      "check": {
+        "default_is": {
+          "domain": "NSGlobalDomain",
+          "key": "AppleAccentColor",
+          "value": "6"
+        }
+      },
+      "named_by": [
+        "pink",
+        "accent"
+      ]
+    }
+  ]
+}

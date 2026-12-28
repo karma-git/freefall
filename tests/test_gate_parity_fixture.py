@@ -29,6 +29,7 @@ from freefall.safety import gate as g
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/brain/gate/tests/fixtures/gate_cases.json"
+DELETES = ROOT / "clients/brain/gate/tests/fixtures/delete_cases.json"
 PATTERNS = ROOT / "clients/brain/gate/src/pypatterns.rs"
 REGENERATE = (
     "regenerate the fixture (dev repo: make parity-fixtures), then make test-gate-parity and list"
@@ -100,6 +101,31 @@ def test_every_rule_case_gets_the_same_verdict(monkeypatch):
             bad.append((c, got, r, o, x))
     assert not bad, f"{len(bad)} cases changed; {REGENERATE}: {bad[:5]}"
     assert sum("x" in c for c in fixture()["cases"]) > 300, "the quit and close cases are missing"
+
+
+def test_every_delete_floor_case_gets_the_same_reason():
+    """The Delete floor (deletes_selection): each fixture case's
+    keys and focused elements give the recorded reason, and the fixture holds
+    both outcomes for both keys."""
+    cases = json.loads(DELETES.read_text(encoding="utf-8"))["cases"]
+    bad = []
+    for c in cases:
+        focus = [e["el"] for e in c["f"]]
+        derived = [
+            {"role": el.get("role", ""), "subrole": el.get("subrole", ""), "secure": el.get("secure") is True}
+            for el in focus
+        ]
+        if derived != [{k: e[k] for k in ("role", "subrole", "secure")} for e in c["f"]]:
+            bad.append((c, "fields"))
+        if [e["d"] for e in c["f"]] != [g.element_describe(el) for el in focus]:
+            bad.append((c, "description"))
+        got = g.deletes_selection(set(c["k"]), focus) or None
+        if got != c["r"]:
+            bad.append((c, got))
+    assert not bad, f"{len(bad)} Delete floor cases changed; {REGENERATE}: {bad[:5]}"
+    for key in ("delete", "forwarddelete"):
+        mine = [c for c in cases if c["k"] == [key]]
+        assert any(c["r"] for c in mine) and any(c["r"] is None for c in mine)
 
 
 OFF_REASON = "risk 0.90 >= 0.5"  # the generator's confirm verdict

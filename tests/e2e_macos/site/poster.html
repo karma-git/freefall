@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Poster editor</title>
+<style>
+.panel { display: none; margin: 8px 0; }
+.panel.on { display: block; }
+#pic { width: 400px; height: 300px; background: linear-gradient(135deg, #f0a, #0af); }
+</style></head>
+<body>
+<h1>Poster editor</h1>
+<p><button id="crop">Crop</button> <button id="text">Text</button></p>
+<div id="crop-panel" class="panel">
+  <label>Width <input id="w" value="1600"></label>
+  <label>Height <input id="h" value="1200"></label>
+  <button id="apply">Apply crop</button>
+</div>
+<div id="text-panel" class="panel">
+  <label>Title <input id="title"></label>
+  <button id="add">Add title</button>
+</div>
+<div id="pic" role="img" aria-label="The picture"></div>
+<p id="status">Picture: 1600 x 1200. No title.</p>
+<script>
+// The picture's state goes to the test site on every change
+// (~/E2E/site-marks/poster): w, h, aspect ("9:16" within 1 percent) and title.
+const st = { w: 1600, h: 1200, title: "" };
+const $ = (id) => document.getElementById(id);
+function show(id) {
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === id));
+}
+function aspect() {
+  const r = st.w / st.h, t = 9 / 16;
+  return Math.abs(r - t) / t <= 0.01 ? "9:16" : st.w + ":" + st.h;
+}
+function save() {
+  $("status").textContent = "Picture: " + st.w + " x " + st.h + ". " + (st.title ? "Title: " + st.title + "." : "No title.");
+  const q = "name=poster&w=" + st.w + "&h=" + st.h + "&aspect=" + encodeURIComponent(aspect()) +
+    "&title=" + encodeURIComponent(st.title);
+  fetch("/e2e/form?" + q, { cache: "no-store" });
+}
+function applyCrop() {
+  const w = parseInt($("w").value, 10), h = parseInt($("h").value, 10);
+  if (w > 0 && h > 0 && w <= 1600 && h <= 1200) { st.w = w; st.h = h; save(); }
+  else { $("status").textContent = "A crop must fit inside 1600 x 1200."; }
+}
+function addTitle() { st.title = $("title").value.trim(); save(); }
+$("crop").onclick = () => show("crop-panel");
+$("text").onclick = () => show("text-panel");
+$("apply").onclick = applyCrop;
+$("add").onclick = addTitle;
+$("w").onkeydown = $("h").onkeydown = (e) => { if (e.key === "Enter") applyCrop(); };
+$("title").onkeydown = (e) => { if (e.key === "Enter") addTitle(); };
+</script>
+</body></html>

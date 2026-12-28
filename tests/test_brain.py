@@ -274,6 +274,155 @@ def test_a_new_window_is_never_a_small_change():
     assert not brain._small_change(g, base)
 
 
+TARGET_WINDOW = [0, 100, 800, 600]  # the target app's window, frame px (1280 x 831)
+NOTIFICATION = [900, 0, 380, 120]  # a banner top right: not a small change, not the target
+IN_TARGET = [100, 200, 400, 300]  # a dialog inside the target window
+
+
+class TargetBrain(Brain):
+    """A brain whose client reports the target app's window and which app is in front."""
+
+    windows: list | None = None
+    front: str | None = "TextEdit"
+
+    async def target_windows(self, frame):
+        return self.windows
+
+    def frontmost_app(self):
+        return self.front
+
+
+def replan_run(rect, *, windows=(TARGET_WINDOW,), front_after=None, front0="TextEdit", later=None):
+    """One planner turn (two clicks and done, after a 0.6 s prefill) while
+    another task keeps pushing changed frames whose changed rect is `rect`.
+    `later`: from frame `i` on, `(i, rect, windows)` (an alert or prompt
+    opens). The decider says the plan is stale whenever it is asked."""
+    clock = SessionClock()
+    ring = FrameRing()
+    ring.push(Frame(b"\xff\xd8jpeg", 1280, 831, clock.now(), display=DISPLAY))
+    backend = DryRunBackend()
+    ks = KillSwitch()
+    provider = FakeProvider(script='click 10 10\nclick 20 20\ndone "ok"\n', chunk=5, first_token_s=0.6)
+    decider = FakeDecider({"risk": 0, "step_done": 0.9, "needs_replan": 0.95})
+    brain = TargetBrain(
+        provider=provider,
+        decider=decider,
+        ring=ring,
+        executor=Executor(backend, clock, ks),
+        gate=SafetyGate(decider),
+        clock=clock,
+        killswitch=ks,
+        config=BrainConfig(max_turns=1, replan_check=True),
+        printer=lambda msg: None,
+    )
+    brain.windows = list(windows) if windows is not None else None
+    brain.front = front0
+
+    async def go():
+        async def churn():
+            changed = rect
+            for i in range(40):  # the clock, a notification, another app: a new changed frame every 50 ms
+                await asyncio.sleep(0.05)
+                if front_after is not None and i == 3:
+                    brain.front = front_after
+                if later is not None and i == later[0]:
+                    changed, brain.windows = later[1], list(later[2])
+                f = Frame(b"\xff\xd8jpeg", 1280, 831, clock.now(), display=DISPLAY)
+                f.meta["changed_rect"] = list(changed)
+                ring.push(f)
+
+        pusher = asyncio.create_task(churn())
+        try:
+            return await brain.run("type a note")
+        finally:
+            pusher.cancel()
+
+    result = asyncio.run(go())
+    asked = sum("needs_replan" in c["questions"] for c in decider.calls)
+    return result, backend, decider, asked
+
+
+def test_changes_outside_the_target_window_never_stop_the_turn():
+    result, backend, decider, asked = replan_run(NOTIFICATION)
+    assert asked == 0
+    assert result.status == "done" and result.commands == 3
+    assert len(clicks(backend)) == 2
+
+
+def test_a_change_inside_the_target_window_still_replans():
+    result, backend, decider, asked = replan_run(IN_TARGET)
+    assert asked >= 1
+    assert result.status != "done" and len(clicks(backend)) == 0
+    text = next(c["text"] for c in decider.calls if "needs_replan" in c["questions"])
+    assert '"TextEdit"' in text and "notifications" in text
+    assert "a dialog, alert or permission prompt over this app still counts" in text
+    assert "other apps' windows" not in text
+
+
+ALERT = [900, 300, 300, 160]  # an app-modal alert beside the main window, outside it
+PROMPT = [820, 620, 440, 200]  # a system permission or password prompt (another process), outside the main window
+
+
+def test_an_alert_outside_the_main_window_replans():
+    # The alert's own window is reported only once it is open: the windows differ from the turn start.
+    result, backend, decider, asked = replan_run(NOTIFICATION, later=(2, ALERT, [TARGET_WINDOW, ALERT]))
+    assert asked >= 1 and len(clicks(backend)) == 0 and result.status != "done"
+
+
+def test_a_system_prompt_replans():
+    # A permission prompt drawn over the screen by another process: in the client's covers.
+    result, backend, decider, asked = replan_run(NOTIFICATION, later=(2, PROMPT, [TARGET_WINDOW, PROMPT]))
+    assert asked >= 1 and len(clicks(backend)) == 0
+
+
+def test_a_dialog_right_after_a_notification_replans():
+    # Notification frames are skipped, then a dialog opens well within 2 s: the
+    # windows are asked for again, never taken from an earlier answer.
+    result, backend, decider, asked = replan_run(NOTIFICATION, later=(5, ALERT, [TARGET_WINDOW, ALERT]))
+    assert asked >= 1 and len(clicks(backend)) == 0
+
+
+def test_a_change_inside_a_prompt_open_from_the_start_replans():
+    result, backend, decider, asked = replan_run(PROMPT, windows=(TARGET_WINDOW, PROMPT))
+    assert asked >= 1 and len(clicks(backend)) == 0
+
+
+def test_an_app_switch_counts_when_the_front_app_was_unknown_at_the_start():
+    result, backend, decider, asked = replan_run(NOTIFICATION, front0=None, front_after="Mail")
+    assert asked >= 1 and len(clicks(backend)) == 0
+
+
+def test_unknown_target_windows_keep_the_old_replan_check():
+    # An older client without window rects: any large change is still asked about.
+    result, backend, decider, asked = replan_run(NOTIFICATION, windows=None)
+    assert asked >= 1 and len(clicks(backend)) == 0
+
+
+def test_another_app_in_front_still_replans_in_drive_mode():
+    result, backend, decider, asked = replan_run(NOTIFICATION, front_after="Mail")
+    assert asked >= 1 and len(clicks(backend)) == 0
+    text = next(c["text"] for c in decider.calls if "needs_replan" in c["questions"])
+    assert "ignore other apps" not in text
+
+
+def test_outside_target_needs_a_known_rect_and_the_same_windows():
+    base = Frame(b"", 1280, 831, 0.0)
+    base.meta["windows"] = 1
+    f = Frame(b"", 1280, 831, 1.0)
+    f.meta.update(changed_rect=NOTIFICATION, windows=1)
+    assert Brain._outside_target(f, base, [TARGET_WINDOW])
+    assert not Brain._outside_target(f, base, None)
+    assert not Brain._outside_target(f, base, [])
+    f.meta["changed_rect"] = [700, 50, 300, 100]  # overlaps the window's corner
+    assert not Brain._outside_target(f, base, [TARGET_WINDOW])
+    f.meta["changed_rect"] = NOTIFICATION
+    f.meta["windows"] = 2  # the target app opened a window
+    assert not Brain._outside_target(f, base, [TARGET_WINDOW])
+    f.meta["windows"] = 1
+    del f.meta["changed_rect"]
+    assert not Brain._outside_target(f, base, [TARGET_WINDOW])
+
+
 def test_done_with_low_step_done_keeps_going_in_live_mode():
     scripts = ['done "too early"\n', 'done "really done"\n']
     brain, provider, backend, _ = make(scripts, decider=FakeDecider({"risk": 0, "step_done": 0.1}), max_turns=2)
@@ -401,6 +550,18 @@ def test_doing_something_different_after_the_warning_continues():
     brain, provider, backend, _ = _live(
         scripts, decider=FakeDecider({"risk": 0, "step_done": 0.9}), early_done_threshold=None
     )
+    run = brain.executor.execute
+
+    async def execute(cmd, frame):
+        res = await run(cmd, frame)
+        if cmd.raw == "click 100 200":
+            # The different click works: the screen changes. A third click in
+            # a row that changes nothing is the no-progress guard's
+            # (tests/test_still_turns.py).
+            brain.ring.push(Frame(b"\xff\xd8moved", 1280, 831, brain.ring.newest().t, display=DISPLAY))
+        return res
+
+    brain.executor.execute = execute
     result = asyncio.run(brain.run("open the video"))
     assert result.status == "done" and result.turns == 4 and _clicks(backend) == 3
 
@@ -545,3 +706,56 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+def test_session_brain_target_windows_come_from_a_fresh_ax_query():
+    from types import SimpleNamespace
+
+    from freefall.server.dispatch import SessionBrain
+
+    def brain_with(caps, reply):
+        s = SimpleNamespace(capabilities=caps, queries=0)
+
+        async def window_query():
+            s.queries += 1
+            return reply
+
+        s.window_query = window_query
+        return SimpleNamespace(executor=SimpleNamespace(s=s)), s
+
+    frame = Frame(b"", 1280, 831, 0.0)
+    full = {"windows": [TARGET_WINDOW], "covers": [TARGET_WINDOW, ALERT, [0, 0, 0, 5], "x"], "frame": [1280, 831]}
+    b, s = brain_with({"ax.query"}, full)
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) == [TARGET_WINDOW, ALERT]
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) == [TARGET_WINDOW, ALERT]
+    assert s.queries == 2  # asked again, never cached
+    b, s = brain_with(set(), full)  # a client without ax.query is never asked
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) is None and s.queries == 0
+    b, s = brain_with({"ax.query"}, None)  # no reply
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) is None
+    # Only normal-layer windows (an older client): alerts and prompts are missing, so unknown.
+    b, s = brain_with({"ax.query"}, {"windows": [TARGET_WINDOW], "frame": [1280, 831]})
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) is None
+    b, s = brain_with({"ax.query"}, {**full, "frame": [1000, 600]})  # rects for another frame size
+    assert asyncio.run(SessionBrain.target_windows(b, frame)) is None
+
+
+def test_window_query_asks_for_windows_only_with_a_short_timeout():
+    from freefall.server.session import Session
+
+    sent = []
+
+    class S:
+        ax_windows: list = []
+        ax_frame = None
+        frame_guard = None
+
+        async def request(self, key, kind, timeout, **data):
+            sent.append((kind, timeout, data))
+            return {"query_id": key, "windows": [TARGET_WINDOW], "covers": [TARGET_WINDOW], "frame": [1280, 831]}
+
+    s = S()
+    reply = asyncio.run(Session.window_query(s))
+    assert reply["covers"] == [TARGET_WINDOW] and s.ax_windows == [TARGET_WINDOW] and s.ax_frame == [1280, 831]
+    kind, timeout, data = sent[0]
+    assert kind == "ax.query" and data["windows_only"] is True and timeout <= 0.5

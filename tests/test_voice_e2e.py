@@ -238,8 +238,8 @@ def local(lang):
 @pytest.mark.parametrize("lang", ["en", "fr", "ar"])
 def test_spoken_request_reaches_the_planner_and_the_fixture(lang, offline, whisper, monkeypatch):  # noqa: F811
     """Check 1 and 3: the transcript becomes the task, the planner gets it,
-    the fixture gets the planned actions, the reply comes back as `say`, and
-    nothing leaves the Mac."""
+    the fixture gets the planned actions, its narration stays off the
+    overlay, and nothing leaves the Mac."""
     as_brain_host(monkeypatch, "macos")
     whisper.text = RECORDED[f"{lang}_open_type"]
 
@@ -252,7 +252,9 @@ def test_spoken_request_reaches_the_planner_and_the_fixture(lang, offline, whisp
         assert c.of("task.updated")[0]["origin"] == "user"
         assert planner.calls[0]["messages"][1].content.startswith(f"Task: {RECORDED[f'{lang}_open_type']}")
         assert c.lines == [FIRST, 'type "hello"', 'say "I typed hello"', 'done "typed hello"']
-        assert [s["text"] for s in c.of("say")] == ["I typed hello"]
+        # The planner still writes its say line; the user does not see it:
+        # the task acted, so it was narration (quiet while it works, docs/app.md).
+        assert c.of("say") == []
         assert c.of("error") == []
 
     wire(local(lang), body, monkeypatch)

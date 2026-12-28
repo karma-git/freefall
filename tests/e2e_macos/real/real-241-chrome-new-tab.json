@@ -1,0 +1,66 @@
+{
+  "id": "real-241-chrome-new-tab",
+  "goal": "open youtube.com in a new tab",
+  "app": "Google Chrome",
+  "tags": [
+    "chrome",
+    "real",
+    "real-web",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [
+    "Google Chrome",
+    "network"
+  ],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "browser_open": {
+          "app": "Google Chrome",
+          "url": "http://127.0.0.1:8080/index.html"
+        }
+      },
+      {
+        "settle": {
+          "seconds": 3
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "tab_url": {
+          "app": "Google Chrome",
+          "contains": "youtube.com"
+        }
+      },
+      {
+        "tab_url": {
+          "app": "Google Chrome",
+          "contains": "index.html"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "browser_new_tab": {
+        "app": "Google Chrome",
+        "url": "https://www.youtube.com/"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "youtube",
+      "role": "AXTextField"
+    }
+  ]
+}

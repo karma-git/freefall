@@ -1,0 +1,39 @@
+{
+  "id": "real-106-lance-calendrier",
+  "goal": "lance l'application Calendrier",
+  "app": "Calendar",
+  "tags": [
+    "calendar",
+    "real",
+    "open-app",
+    "keyboard",
+    "french"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the open ladder (v0.4.0): French verb, l'application, and the French name of Calendar",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "quit_app": {
+          "app": "Calendar"
+        }
+      }
+    ]
+  },
+  "check": {
+    "front_app": {
+      "app": "Calendar"
+    }
+  },
+  "oracle": [
+    {
+      "open_app": {
+        "app": "Calendar"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null
+}

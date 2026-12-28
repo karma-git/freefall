@@ -6,7 +6,15 @@ Order of checks:
    that starts an agent asks.
 2. Always-confirm rules (key combos that delete files, quit an app or close
    a window or tab, send shortcuts, typed text with a line break: it presses Return mid-text, which can send
-   a message).
+   a message). One exception: cmd+w alone in a known browser, when the task
+   asks to close a tab or window and nothing was typed during the task
+   (CLOSE_TAB_BROWSERS, SafetyGate._closes_asked_tab).
+   System items (system_check, system_items.py): a line that locks the
+   screen, sleeps, logs out, restarts, shuts down or force quits is refused
+   unless the user's own request names the action, and then always asks,
+   whatever the score or the confirmations setting. The same for a line that
+   answers a system permission prompt (permission_check,
+   permission_prompts.py), unless the request names that permission.
 3. Decider `risk` score for mutating commands, with a timeout; the offline
    heuristic answers if the decider is slow or fails. The question asks only
    about irreversible, high-risk actions: sending a message or email,
@@ -45,8 +53,8 @@ empty too. Everything else takes the normal path.
 (`always_ask`): typing into a password or sign-in field, pressing a sign-in,
 sign, pay, buy or checkout control, typing into a card field, or drawing with
 the mouse in a task about a signature. Those ask every time, whatever the
-risk score. Quit and close shortcuts (CLOSE_COMBOS) still ask too. Deny
-rules still apply.
+risk score. Quit and close shortcuts (CLOSE_COMBOS) still ask too, and the
+system items stay refused or asked. Deny rules still apply.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -92,10 +100,22 @@ from ..decide.local import (
     normalize,
     readings,
     risky,
+    strip_marks,
 )
 from ..elements import TEXT_KEYS
 from ..platforms import resolve_platform
 from ..types import Frame
+from . import permission_prompts as perm
+from .system_items import (
+    EFFECTS,
+    NOT_PRESSED,
+    chord_action,
+    host_names,
+    id_action,
+    request_names,
+    system_context,
+    title_action,
+)
 from .terminal import ask_line
 
 # Running a script straight from the network, however it is spelled:
@@ -105,7 +125,10 @@ from .terminal import ask_line
 #   substitution (`curl x > >(sh)`, `curl -o >(bash) x`);
 # - handed to a shell, eval or source through $(...), `...`, <(...) or zsh's
 #   =(...), wherever the fetch sits inside it (`sh -c "$(curl x)"`,
-#   `sh -c "$(echo; curl x)"`, `bash <(exec curl x)`, `zsh =(curl x)`).
+#   `sh -c "$(echo; curl x)"`, `bash <(exec curl x)`, `zsh =(curl x)`);
+# - saved to a file and run by a later command on the same text
+#   (`curl -o a.sh x; bash a.sh`, `wget -O a.sh x && sh a.sh`,
+#   `curl -O x/a.sh && chmod +x a.sh && ./a.sh`): see runs_downloaded_file.
 # The shell name ends at a word boundary, so checking a download
 # (`curl x | shasum`) is not denied. The pipe scan stops at a line break, so
 # prose or a Markdown table that mentions curl and bash on different lines is
@@ -147,10 +170,11 @@ _STDIN_INTERP = (
     rf"(?:\s++(?:-(?:c|command|f|file)\s++)?{_STDIN}|{_END})"
 )
 # Programs that run the command after them: `| env -i sh`, `| xargs -0 sh -c`,
-# `| arch -arm64 sh`, `| flock /tmp/l sh`.
+# `| arch -arm64 sh`, `| flock /tmp/l sh`, `| parallel sh`, `| taskset 1
+# sh`, `| unshare -r sh`.
 _WRAP = (
     r"(?:env|command|exec|nohup|xargs|busybox|nice|setsid|time|stdbuf|timeout|sudo|doas|"
-    r"caffeinate|unbuffer|arch|ionice|chrt|flock)"
+    r"caffeinate|unbuffer|arch|ionice|chrt|flock|parallel|taskset|unshare)"
 )
 _PIPE = r"(?<!\|)(?<!\|\s)\|(?!\|)&?"
 # The path before a wrapper or shell: anything up to its last /, except
@@ -208,9 +232,77 @@ _REMOTE_SCRIPT = (
     rf"|{_FETCH}\s++[^|\s](?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*+{_INTERP_TARGET}"
     rf"|{_INTERP_RUNS}"
 )
+# rm as a command (also /bin/rm, after ; & | ( or a backtick), after options
+# without r (`rm -f -r`, `rm -v --recursive`), deleting recursively or every
+# file of a folder (`rm *`, `rm ./*`, `rm ~/*`). On a Windows brain
+# windows_deny denied these for every client; a Mac client now gets the Mac
+# rules there, and on any brain they deny like rm -rf (#719). Not `git rm`
+# (git rm -r --cached x, git rm -r dir): git keeps what it removes. Only a
+# space or tab: after a line break (`git` Return `rm -r x`) rm is its own
+# command.
+_RM_AT = r"(?:^|[;&|(`\s/])(?<!\bgit[ \t])(?<!\bgit[ \t]{2})rm\s++(?:-[a-qs-z]*+\s++|--(?!recursive\b)[a-z-]*+\s++)*+"
+_RM_RECURSIVE_OR_ALL = rf"{_RM_AT}(?:-[a-z]*r[a-z]*\b|--recursive\b|(?:[^\s;&|'\"`/]*+/)*+\*(?=[\s;&|)`]|$))"
+# A command at the start of a line or after ; & | ( { or a backtick, also
+# at a path (/sbin/reboot). Prose ("please reboot it") has a word before it.
+_CMD_AT = r"(?:^|[;&|(`{])[ \t]*+(?:[^\s;&|()<>`'\"{]*/)?"
+_CMD_END = r"(?=[ \t]*+(?:$|[;&|)#]))"
+# Turning the computer off or restarting it: shutdown with a time, an option
+# or nothing; reboot, halt and poweroff alone or with options; systemctl
+# poweroff, reboot or halt; init 0 or 6.
+_POWER = (
+    rf"{_CMD_AT}(?:shutdown(?:\s++(?:-[a-z]++|now\b|\+?[0-9]++\b|[0-9]{{1,2}}:[0-9]{{2}}\b)|{_CMD_END})"
+    rf"|(?:reboot|halt|poweroff)(?:\s++-|{_CMD_END})"
+    r"|systemctl\s++(?:-[\w-]++\s++)*+(?:poweroff|reboot|halt|kexec|soft-reboot)\b"
+    r"|(?:tel)?init\s++[06]\b)"
+)
+# The whole disk or home folder as the target: /, /*, ~, ~/, ~/*, $HOME,
+# ${HOME}, quoted or not.
+_ROOT_OR_HOME = r"""['"]?(?:/|~/?|\$\{?HOME\}?/?)\*?['"]?(?=[\s;&|)`]|$)"""
+# The words before the next chmod, chown or chgrp: each start reads only to
+# the next one, so the command repeated is not rescanned from every start.
+_NOT_OWNER = r"(?:(?!(?:chmod|chown|chgrp)\b)[^\s;&|]++\s++)*?"
+# chmod, chown or chgrp changing every file under it (chmod -R 777 /,
+# chown -R me ~).
+_RECURSIVE_ROOT = (
+    rf"\b(?:chmod|chown|chgrp)\s++{_NOT_OWNER}(?:-[a-z]*r[a-z]*|--recursive)\s++{_NOT_OWNER}{_ROOT_OR_HOME}"
+)
+# find deleting under the disk, a home folder or every user's folder
+# (find ~ -delete, find / -name x -exec rm {} +).
+_FIND_DELETE = (
+    r"""\bfind\s++(?:-[hlp]\s++)*+['"]?(?:/|~/?|\$\{?HOME\}?/?|/users/?|/home/?)['"]?(?=\s)"""
+    r"(?:(?!\bfind\b)[^;&|\r\n])*?\s-(?:delete\b|exec(?:dir)?\s++(?:[^\s;&|]*/)?rm\b)"
+)
+# dd writing to a device (dd of=/dev/disk0), except the null, zero, std and
+# terminal devices.
+_DD_DEVICE = r"""\bdd\b(?:(?!\bdd\b)[^;&|\r\n])*?\sof=['"]?/dev/(?!(?:null|zero|stdout|stderr|stdin|tty|fd/))"""
+# Decoded text run as a program: base64, xxd -r, openssl base64/enc -d or
+# uudecode piped into what runs it, or inside a substitution a shell runs.
+_DECODE = (
+    r"(?:\bbase64\s++(?:(?!base64\b|-[a-z]*d|--decode\b)[^\s|;&]++\s++)*+(?:-[a-z]*d[a-z]*|--decode)\b"
+    r"|\bxxd\s++(?:(?!xxd\b|-[a-z]*r)[^\s|;&]++\s++)*+-[a-z]*r|\bopenssl\s++(?:base64|enc)\b(?:(?!\bopenssl\b)[^|;&\r\n])*?\s-d\b|\buudecode\b)"
+)
+_NOT_DECODE = r"(?:(?!\b(?:base64|xxd|openssl|uudecode)\b)[^\r\n])*?"
+_DECODE_RUNS = (
+    rf"{_DECODE}{_NOT_DECODE}(?:{_PIPE}|>\()\s*+(?:{_TARGET}|{_INTERP_TARGET})"
+    rf"|{_STARTER}{_BETWEEN}{_OPEN}[^)`]*?{_DECODE}"
+)
+# A fetch's output run as the command itself: $(curl x) where a command
+# starts (x=$(curl x); $x reads as this once the variable is read).
+_RUNS_FETCH_OUTPUT = (
+    r"""(?:^|[;&|({]|\b(?:then|do|else|exec|command)\s)\s*+["']?\$\(\s*+(?:[^\s;&|()<>`]*/)?(?:curl|wget)\b"""
+)
+# A private key sent over the network: a key file under .ssh (not a .pub)
+# on the same line as a tool that sends (cat ~/.ssh/id_rsa | nc x, curl -T
+# ~/.ssh/id_rsa x). scp, sftp, rsync and ssh take keys with -i, so they are
+# not counted.
+_SSH_KEY = (
+    r"^(?=[^\r\n]*\.ssh/(?:id_[a-z0-9_]++(?!\.pub)|[\w.-]*_key(?![\w.-])|identity(?![\w.-])|\*))"
+    r"(?=[^\r\n]*(?:\b(?:nc|ncat|netcat|socat|telnet|curl|wget)\b|/dev/(?:tcp|udp)/))[^\r\n]"
+)
 DENY_TEXT = re.compile(
     r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
-    rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
+    rf"{_RM_RECURSIVE_OR_ALL}|{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable|"
+    rf"{_POWER}|{_RECURSIVE_ROOT}|{_FIND_DELETE}|{_DD_DEVICE}|{_DECODE_RUNS}|{_RUNS_FETCH_OUTPUT}|{_SSH_KEY})",
     re.I | re.M,
 )
 # Match command positions (including shell wrappers and pipelines) instead
@@ -272,6 +364,21 @@ _WIN_START = rf"(?:{_WIN_START_WORD})?"
 # and if ... (for /l %i in (1,1,1) do start shutdown /s, if exist x start
 # taskkill ...): there the start word itself is required.
 _START_AFTER = r"(?:@|=\s*+|\b(?:do|call|else)\s++|\bif\s[^;&|\r\n]{0,256}?\s)"
+# cmd's own command positions inside for and if, where the command needs no
+# start word (public #3206): after the `do` that follows a
+# for's set, `) do` (for /l %i in (1,1,1) do del x), after `) else`, and
+# after an if condition: exist, defined, errorlevel or cmdextversion and
+# their argument, or two words compared with == or equ, neq, lss, leq, gtr,
+# geq (if exist x del x, if not 1==1 rd /s /q x, if /i "%a%"=="b" del x).
+# A word is quoted or runs to a blank or =; each part is read once
+# (possessive), so `if ` or `) do ` repeated never backtracks.
+_CMD_WORD = r"""(?:"[^"\r\n]*+"|[^\s"=]++)"""
+_CMD_FLOW = (
+    r"\)\s*+(?:do|else)\s++"
+    r"|\bif\s++(?:/i\s++)?(?:not\s++)?"
+    rf"(?:(?:exist|defined|errorlevel|cmdextversion)\s++{_CMD_WORD}"
+    rf"|{_CMD_WORD}(?:\s*+==\s*+|\s++(?:equ|neq|lss|leq|gtr|geq)\s++){_CMD_WORD})\s++"
+)
 # PowerShell with an encoded command, which nobody can read before it runs:
 # -EncodedCommand in any shortened form (-e, -ec, -en ... -EncodedC), also
 # quoted (-"enc") or with its value after a colon (-enc:x), after other
@@ -303,7 +410,7 @@ _INVISIBLE_MARKS = (
 )
 _MARKS = re.compile(f"[{_INVISIBLE_MARKS}]")
 WINDOWS_DENY_TEXT = re.compile(
-    rf"""(?:(?:^|[;&|({{'\r\n"]|{_WIN_SHELL})(?:\s|[{_INVISIBLE_MARKS}])*+{_WIN_START}"""
+    rf"""(?:(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_CMD_FLOW})(?:\s|[{_INVISIBLE_MARKS}])*+{_WIN_START}"""
     rf"""|{_START_AFTER}{_WIN_START_WORD})"""
     r"""
         @?(?:(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":]*[\\/])?
@@ -319,6 +426,9 @@ WINDOWS_DENY_TEXT = re.compile(
           | reg(?:\.exe)?\s+(?:delete|import|restore)\b
           | vssadmin(?:\.exe)?\s+delete\b
           | wmic(?:\.exe)?\s++shadowcopy\b[^;&|\r\n]*?\bdelete\b
+          | certutil(?:\.exe)?\s[^;&|\r\n]*?[-/]urlcache\b
+          | bitsadmin(?:\.exe)?\s[^;&|\r\n]*?[-/]transfer\b
+          | mshta(?:\.exe)?(?=[\s"']|$)
           | """
     + _PS_RUNS_ENCODED
     + r"""
@@ -847,10 +957,53 @@ SYSTEM_REASON = "opens Run or locks the PC"
 # switch is not meant to allow losing unsaved work). A chord that contains
 # one asks too (cmd+shift+q logs out, cmd+option+w closes every window).
 CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
+# The one exception to this rule (SafetyGate._closes_asked_tab): cmd+w alone,
+# no other key down, in one of these browsers (macOS bundle ids, lowercase),
+# when the task's own words ask to close a tab or window and nothing was typed
+# during the task. A browser warns by itself before it closes a page with an
+# unsaved form. cmd+q, every chord (cmd+shift+w, cmd+option+w), every other
+# app, and Windows and Linux keep the ask.
+CLOSE_TAB_BROWSERS = frozenset(
+    {
+        "com.apple.safari",
+        "com.google.chrome",
+        "com.microsoft.edgemac",
+        "org.mozilla.firefox",
+        "company.thebrowser.browser",
+        "com.brave.browser",
+    }
+)
+# The whole task is a request to close a tab or a window, and nothing else:
+# "close this tab", "close the YouTube tab", "close the window", "ferme
+# l'onglet", "schließe den aktuellen Tab", "cierra la pestaña", "chiudi la
+# scheda", "fecha a aba", with "please" or "in Safari" at most. It starts with
+# the verb, so "don't close this tab" or "find places close to me in a new tab"
+# never match; a name before the noun only for a tab, so "close the cookie
+# popup window" (a page's own pop-up, which cmd+w does not close) asks.
+_CLOSE_VERB = r"(?:close|ferme[rz]?|schlie(?:ß|ss)e?n?|cierra|chiudi|fecha)"
+_CLOSE_PLEASE = r"(?:please|bitte|por\s+favor|per\s+favore|s'il\s+(?:te|vous)\s+pla[iî]t)"
+_CLOSE_DET = (
+    r"(?:this|that|the|my|these|those|cet|cette|ce|les|le|la|l'|den|das|die|diesen|dieses|diese|"
+    r"esta|este|esa|ese|estas|estos|questa|questo|quella|quello|queste|essa|esse|as|os|a|o)"
+)
+_CLOSE_ADJ = (
+    r"(?:current|active|open|actuel(?:le)?|aktuelle[nrs]?|offene[nrs]?|actual|abierta|corrente|aperta|atual|aberta)"
+)
+_CLOSE_TAB = r"(?:tabs?|onglets?|pesta[nñ]as?|sched[ae]|abas?)"
+_CLOSE_WINDOW = r"(?:windows?|fen[eê]tres?|fenster|ventanas?|finestr[ae]|janelas?)"
+CLOSE_TAB_TASK = re.compile(
+    rf"(?i)\s*(?:{_CLOSE_PLEASE}[,\s]+)?{_CLOSE_VERB}\s+(?:{_CLOSE_DET}\s*)?"
+    rf"(?:(?:{_CLOSE_ADJ}\s+)?(?:[\w.'’-]+\s+){{0,3}}{_CLOSE_TAB}|(?:{_CLOSE_ADJ}\s+)?{_CLOSE_WINDOW})"
+    rf"(?:\s+{_CLOSE_ADJ})?(?:\s+(?:in|en|im|dans|nel|na|no)\s+[\w.]+)?(?:[,\s]+{_CLOSE_PLEASE})?\s*[.!]?\s*"
+)
 # Windows and Linux: Alt+F4 closes the window or app, Ctrl+F4 and Ctrl+W close
 # a tab or document, Ctrl+Q quits (Linux apps, Firefox, Chrome).
 WINDOWS_CLOSE_COMBOS = [{"option", "f4"}, {"control", "f4"}, {"control", "w"}, {"control", "q"}]
 CLOSE_REASON = "quits or closes"
+# Lock, sleep, log out, restart, shut down and force quit (system_items.py):
+# refused unless the user's own request names the action, then asked
+# (SafetyGate.system_check).
+SYSTEM_NAMES = "a lock, sleep, log out, restart, shut down or force quit"
 
 
 # $'...' as bash reads it (ANSI-C quoting). One linear scan per string, no
@@ -1389,6 +1542,166 @@ def join_continuations(text: str) -> str:
     return _CONTINUATION.sub("", re.sub(r"\\\r\n", "", text))
 
 
+# What the shell reads as blank inside an empty substitution: $( ), ` `.
+_SUBST_BLANK = frozenset(" \t\n\r\f\v")
+
+
+def _drop_empty_substitutions(text: str) -> str:
+    """The text without command substitutions that hold only blanks, which
+    expand to nothing (public #3205): s$()udo and s``udo run sudo, `| s$( )h`
+    runs sh, and so do nested ones ($($()), $(``)). A $( closes at its own
+    ), past inner ( ) pairs; a backtick closes at the next backtick. One pass,
+    linear: a group that turns out empty is cut from the output when it
+    closes, and so is a group around it that only held such groups."""
+    out: list[str] = []
+    # Open groups: the kind ("$" for $(, "(" for a plain bracket, "`"), where
+    # the group starts in `out`, and the last non-blank index before it.
+    opens: list[tuple[str, int, int]] = []
+    ticks = 0  # backtick groups open on the stack
+    last = -1  # index in `out` of the last character that is not blank
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "$" and i + 1 < n and text[i + 1] == "(":
+            opens.append(("$", len(out), last))
+            out += "$("
+            last = len(out) - 1
+            i += 2
+            continue
+        if c == "`" and ticks:
+            while opens[-1][0] != "`":
+                opens.pop()
+            _, at, before = opens.pop()
+            ticks -= 1
+            if last == at:  # only the opening backtick since it opened
+                del out[at:]
+                last = before
+            else:
+                out.append(c)
+                last = len(out) - 1
+            i += 1
+            continue
+        if c == "`":
+            opens.append(("`", len(out), last))
+            ticks += 1
+            out.append(c)
+            last = len(out) - 1
+            i += 1
+            continue
+        if c == "(" and opens:
+            opens.append(("(", len(out), last))
+        elif c == ")" and opens and opens[-1][0] in "$(":
+            kind, at, before = opens.pop()
+            if kind == "$" and last == at + 1:  # only "$(" since it opened
+                del out[at:]
+                last = before
+                i += 1
+                continue
+        out.append(c)
+        if c not in _SUBST_BLANK:
+            last = len(out) - 1
+        i += 1
+    return "".join(out)
+
+
+def _flatten_substitutions(text: str) -> str:
+    """Brackets and backticks inside a command substitution read as blanks,
+    so the substitution rules in DENY_TEXT, which end a substitution at its
+    first ) or backtick, read to its real end (public #3205): `bash -c
+    "$(echo $(true); curl x)"` reads as `bash -c "$(echo   true ; curl x)"`.
+    A $(, <( or =( ends at the ) that closes it, counting the ( ) pairs in
+    it; one never closed runs to the end of the text. A backtick group ends
+    at the next backtick. Linear: each character is read once."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "`":
+            j = text.find("`", i + 1)
+            j = n if j < 0 else j
+            for k in range(i + 1, j):
+                if out[k] in "()":
+                    out[k] = " "
+            i = j + 1
+            continue
+        if c in "$<=" and i + 1 < n and text[i + 1] == "(":
+            depth, k = 1, i + 2
+            while k < n:
+                ch = text[k]
+                if ch == "(":
+                    depth += 1
+                    out[k] = " "
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                    out[k] = " "
+                elif ch == "`":
+                    out[k] = " "
+                k += 1
+            i = k + 1
+            continue
+        i += 1
+    return "".join(out)
+
+
+# What the shell reads as empty or as written, for the reading below. ASCII
+# classes only, so the Rust gate (deny.rs) reads the same characters.
+# $@ and $* hold no arguments at an interactive prompt.
+_EMPTY_PARAMS = re.compile(r"\$(?:[@*]|\{[@*]\})")
+_LIT_WORDS = r"[^ \t\n\r\f\v;&|()<>'\"`$\\]+(?:[ \t]+[^ \t\n\r\f\v;&|()<>'\"`$\\]+)*"
+_LIT_VALUE = rf"(?:'([^'\n]*)'|\"([^\"$`\\\n]*)\"|({_LIT_WORDS}))"
+# $(printf rm), $(echo su), `printf sh`: the output is the words as written.
+_LITERAL_OUTPUT = re.compile(
+    rf"\$\((?:printf|echo)(?:[ \t]+-[A-Za-z]+)*[ \t]+{_LIT_VALUE}[ \t]*\)"
+    rf"|`(?:printf|echo)(?:[ \t]+-[A-Za-z]+)*[ \t]+{_LIT_VALUE}[ \t]*`"
+)
+# name=value at the start of a command: a quoted or plain word, or a command
+# substitution with no brackets inside (x=$(curl x), x="`wget -qO- x`").
+_ASSIGN = re.compile(
+    r"(?:^|[ \t\n\r\f\v;&|(])([A-Za-z_][A-Za-z0-9_]*)="
+    r"(?:'([^'\n]*)'|\"?(\$\([^()\n]*\)|`[^`\n]*`)\"?|\"([^\"$`\\\n]*)\"|([^ \t\n\r\f\v;&|()<>'\"`$\\]*))"
+)
+_VAR_USE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+_MAX_ASSIGNED = 64
+
+
+def _literal_output(m: re.Match) -> str:
+    return next(g for g in m.groups() if g is not None)
+
+
+def _expand_variables(text: str) -> str:
+    """Each $name and ${name} set earlier in the text as name=value read as
+    its value (r=rm; $r -rf / is rm -rf /; x=$(curl y); $x runs the fetch).
+    The last value set wins; a name set nowhere stays as written."""
+    values: dict[str, str] = {}
+    for m in _ASSIGN.finditer(text):
+        value = next((g for g in m.groups()[1:] if g is not None), "")
+        if m.group(3) is not None and value.startswith("`"):
+            # x=`curl y`; $x runs the output as $(curl y) does.
+            value = f"$({value[1:-1]})"
+        values[m.group(1)] = value
+        if len(values) >= _MAX_ASSIGNED:
+            break
+    if not values:
+        return text
+    return _VAR_USE.sub(lambda m: values.get(m.group(1) or m.group(2), m.group(0)), text)
+
+
+def substitution_reading(text: str) -> str:
+    """normalize_for_deny's added reading of what the shell substitutes:
+    $@ and $* dropped, $(printf x) and $(echo x) read as x, variables set
+    on the line read as their values, then empty substitutions dropped
+    (_drop_empty_substitutions, public #3205) and brackets inside the rest
+    blanked (_flatten_substitutions)."""
+    if "(" not in text and "`" not in text and "$" not in text:
+        return text
+    text = _EMPTY_PARAMS.sub("", text)
+    text = _LITERAL_OUTPUT.sub(_literal_output, text)
+    text = _expand_variables(text)
+    return _flatten_substitutions(_drop_empty_substitutions(text))
+
+
 def normalize_for_deny(text: str) -> str:
     """Undo shell obfuscation for the deny check only; the typed text is unchanged."""
     out = re.sub(r"\$\{IFS\}|\$IFS", " ", text)
@@ -1425,14 +1738,28 @@ def normalize_for_deny(text: str) -> str:
                 )
             ]
         )
-    done = []
-    for r in readings:
-        r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
-        # The shell drops a backslash before a letter, digit, - . or /: s\udo
-        # runs sudo and rm \-rf / runs rm -rf /. Not before _: sudo\_ is the
-        # word sudo_, and keeping the backslash still reads it as sudo.
-        done.append(re.sub(r"\\(?=[A-Za-z0-9./-])", "", r))
-    return READINGS_SEP.join(dict.fromkeys(done))
+    readings = list(readings)
+    done = list(dict.fromkeys(_unquoted(r) for r in readings))
+    # Each reading also comes read with empty substitutions dropped and
+    # brackets inside substitutions blanked (substitution_reading, public
+    # #3205): more readings, so they can only add a deny. They come first,
+    # and only those that differ from every reading above: the text main
+    # gave is the end of this one, so every match it had is still found. A
+    # substitution rule scans from each $( to the end of the joined text;
+    # these hold few open groups, so `sh$(` repeated to the type cap is
+    # about as slow as without them.
+    extra = dict.fromkeys(_unquoted(substitution_reading(r)) for r in readings)
+    return READINGS_SEP.join([r for r in extra if r not in done] + done)
+
+
+def _unquoted(r: str) -> str:
+    """One reading with quotes around plain words and backslash escapes
+    undone, as the shell does (normalize_for_deny)."""
+    r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
+    # The shell drops a backslash before a letter, digit, - . or /: s\udo
+    # runs sudo and rm \-rf / runs rm -rf /. Not before _: sudo\_ is the
+    # word sudo_, and keeping the backslash still reads it as sudo.
+    return re.sub(r"\\(?=[A-Za-z0-9./-])", "", r)
 
 
 def normalize_for_deny_v1(text: str) -> str:
@@ -1441,6 +1768,118 @@ def normalize_for_deny_v1(text: str) -> str:
     out = re.sub(r"\\\r?\n", " ", re.sub(r"\$\{IFS\}|\$IFS", " ", text))
     out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", ansi_c_strings_v1(out))
     return re.sub(r"\\(?=[A-Za-z0-9])", "", out)
+
+
+# Download, then run the file in a later command: `curl -o a.sh x; bash a.sh`,
+# `wget -O a.sh x && sh a.sh`, `curl -O x/a.sh && chmod +x a.sh && ./a.sh`.
+# Only the places a download is saved to count as saved names, in a command
+# with curl or wget in it: the -o/-O target (also `-oa.sh`, `-fsSLo a.sh`,
+# `--output-document=a.sh`), a `> a.sh` or `| tee a.sh` target, and the last
+# part of a URL path in the curl or wget stage, which curl -O and wget save
+# to. A later command runs one when a pipeline stage starts (after wrappers
+# such as env, nohup or timeout 5) with a shell, python, perl, ruby, node,
+# php, osascript, source or `.` whose first argument is that file, or with
+# the file as a path (`./a.sh`, `/tmp/a.sh`). Reading the file (`cat
+# file.json`), running a local script on it (`python3 parse.py file.json`)
+# or prose that names curl (`curl is great; python is better`) is not
+# denied. The check stops at a line break, as the pipe scan in DENY_TEXT
+# does. Names compare by their last path part, ASCII letters folded.
+# Plain Python, not one more regex: matching a saved name against a later
+# command needs a backreference, which can go quadratic at the
+# 2,000-character `type` cap. One pass, so the cost is linear. ASCII
+# classes only, so the Rust gate (clients/brain/gate/src/deny.rs,
+# runs_downloaded_file) reads words the same way.
+_LINE_SPLIT = re.compile(r"[\r\n]+")
+_COMMAND_LIST_SPLIT = re.compile(r"[;&]+")
+_WORD = re.compile(r"""[^ \t\n\r\f\v'"<>|]+""")
+_SAVE_TOKEN = re.compile(r"""[^ \t\n\r\f\v'"<>|]+|>""")
+_FETCH_NAMES = frozenset({"curl", "wget"})
+_OUTPUT_OPTION = re.compile(r"-[A-Za-z0-9]*[oO]|--output|--output-document")
+_ATTACHED_OUTPUT = re.compile(r"--(?:output|output-document)=(.+)|-[A-Za-z0-9]*?[oO](.+)")
+_RUNNER_NAME = re.compile(
+    r"(?:(?:ba|z|da|k|a|c|tc|mk|ya)?sh|fish|python[0-9.]*|perl[0-9.]*|ruby|node(?:js)?|php[0-9.]*|osascript|source|\.)",
+    re.I | re.A,
+)
+_WRAP_NAME = re.compile(_WRAP, re.I | re.A)
+_WRAP_ARG = re.compile(r"[A-Za-z0-9_]+=.*|[0-9][0-9.]*[smhdSMHD]?")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _last_part(word: str) -> str:
+    return word.rsplit("/", 1)[-1]
+
+
+def _file_name(word: str) -> str:
+    return _last_part(word.rstrip("/")).translate(_ASCII_LOWER)
+
+
+def _is_fetch(word: str) -> bool:
+    return _last_part(word).translate(_ASCII_LOWER) in _FETCH_NAMES
+
+
+def _add_name(names: set[str], word: str) -> None:
+    name = _file_name(word)
+    if name and name != "-":
+        names.add(name)
+
+
+def _saved_names(command: str) -> set[str]:
+    """Where the curl or wget in this command saves: -o/-O and > targets,
+    tee arguments, and URL path ends in the curl or wget stage."""
+    names: set[str] = set()
+    for stage in command.split("|"):
+        tokens = _SAVE_TOKEN.findall(stage)
+        fetch = any(_is_fetch(t) for t in tokens)
+        tee = bool(tokens) and _file_name(tokens[0]) == "tee"
+        take = False
+        for i, t in enumerate(tokens):
+            if t == ">":
+                take = True
+                continue
+            if take:
+                # The target; a URL after -O also counts by its path below.
+                take = False
+                _add_name(names, t)
+            elif t.startswith("-"):
+                if _OUTPUT_OPTION.fullmatch(t):
+                    take = True
+                elif m := _ATTACHED_OUTPUT.fullmatch(t):
+                    _add_name(names, m.group(1) or m.group(2))
+                continue
+            if tee and i > 0:
+                _add_name(names, t)
+            elif fetch and "/" in t and not _is_fetch(t):
+                _add_name(names, re.split(r"[?#]", t, maxsplit=1)[0])
+    return names
+
+
+def _runs_saved(words: list[str], saved: set[str]) -> bool:
+    i = 0
+    while i < len(words) and (_WRAP_NAME.fullmatch(_last_part(words[i])) or _WRAP_ARG.fullmatch(words[i])):
+        i += 1
+        while i < len(words) and words[i].startswith("-"):
+            i += 1
+    if i == len(words):
+        return False
+    if "/" in words[i] and _file_name(words[i]) in saved:
+        return True
+    if _RUNNER_NAME.fullmatch(_last_part(words[i])):
+        args = [w for w in words[i + 1 :] if not w.startswith("-")]
+        return bool(args) and _file_name(args[0]) in saved
+    return False
+
+
+def runs_downloaded_file(text: str) -> bool:
+    """True when a later command on the same line runs a file an earlier
+    curl or wget on it saved."""
+    for line in _LINE_SPLIT.split(text):
+        saved: set[str] = set()
+        for command in _COMMAND_LIST_SPLIT.split(line):
+            if saved and any(_runs_saved(_WORD.findall(stage), saved) for stage in command.split("|")):
+                return True
+            if any(_is_fetch(w) for w in _WORD.findall(command)):
+                saved |= _saved_names(command)
+    return False
 
 
 # Move to Trash, Empty Trash, delete immediately: deleting files.
@@ -1459,7 +1898,28 @@ WINDOWS_SEND_COMBOS = [{"control", "return"}, {"option", "s"}]
 # element (the table element of the last `focus #N` / `type #N`, and the
 # client's `ax_focus` report).
 FOCUS_KEYS = {"return", "space"}
+# Control+M and Control+J type a carriage return and a line feed, and
+# Control+O runs the line in a shell (bash and zsh): each submits a terminal
+# line or a field like Return does. Matched with sides folded
+# (rightcontrol is control) and with keys already held.
+RETURN_CHORDS = [{"control", "m"}, {"control", "j"}, {"control", "o"}]
+
+
+def return_chord(keys: Iterable[str]) -> bool:
+    """`keys` down together put Return down: Return itself, with any
+    modifiers, or a RETURN_CHORDS chord."""
+    down = {_unside(k) for k in keys}
+    return "return" in down or any(c <= down for c in RETURN_CHORDS)
+
+
 SAFE_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end"}
+# Delete (Backspace) and Forward Delete erase text in a text input, and delete
+# what is selected everywhere else: a mail in Mail, an event in Calendar, a
+# note in the Notes list. Only the score guarded them, and a decider scored
+# `press delete` on a selected mail 0.1. Outside a text input, or when the
+# focused element is unknown, they ask whatever the score (deletes_selection).
+DELETE_KEYS = frozenset({"delete", "forwarddelete"})
+DELETE_REASON = "where Delete may delete what is selected"
 
 
 # Text inputs as the clients report them (macOS AX roles; "field", "combobox"
@@ -1467,6 +1927,10 @@ SAFE_KEYS = {"up", "down", "left", "right", "tab", "escape", "pageup", "pagedown
 # message, submit a form or post: a chat composer is a text area like any
 # other.
 TEXT_INPUT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox", "document"}
+# A terminal as its own role (Linux AT-SPI "terminal"): Return there runs the
+# line. Kept apart from TEXT_INPUT_ROLES, where Delete only erases text: in
+# a terminal the Delete floor still asks as before.
+TERMINAL_ROLES = {"terminal"}
 # Single-line inputs, where a search or address field's Return only searches
 # or opens the address. A text area or document is never one of these.
 SINGLE_LINE_ROLES = {"AXTextField", "AXSearchField", "AXComboBox", "field", "combobox"}
@@ -1476,14 +1940,49 @@ SINGLE_LINE_ROLES = {"AXTextField", "AXSearchField", "AXComboBox", "field", "com
 # and Firefox's placeholder. Compared lowercase.
 ADDRESS_BAR_IDS = frozenset({"web_browser_address_and_search_field", "urlbar-input"})
 ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address"})
+# Safari's name for its address bar, as the Mac client's focus report gives it
+# (the report has the name, not the identifier). Only typed one-line text and
+# its own Return (submits_one_line) read it as an address bar: a separate
+# Return there still asks, since the text already in the bar is unknown.
+SAFARI_BAR_NAME = "smart search field"
 
 
-def presses_return(cmd: Command) -> bool:
+# Typed into an address bar, these run code or read local files instead of
+# loading a page: one line ending in Return there still asks.
+_SCRIPT_SCHEME = re.compile(r"(?i)^\s*(?:javascript|data|file|vbscript)\s*:")
+
+
+def _safari_bar(el: dict) -> bool:
+    """Safari's address bar by the name its focus report gives (SAFARI_BAR_NAME)."""
+    return str(el.get("role") or "") in SINGLE_LINE_ROLES and any(
+        n.lower() == SAFARI_BAR_NAME for n in element_names(el)
+    )
+
+
+def submits_one_line(text: str) -> bool:
+    """One plain line and then a single Return ("example.com\\n"): what a
+    search or an address bar takes. Not two lines, not a Tab or another
+    control or format character, and not a javascript:, data: or file:
+    address (read with format characters removed: "java\\u200bscript:")."""
+    for end in ("\r\n", "\n", "\r"):
+        if text.endswith(end):
+            body = text[: -len(end)]
+            break
+    else:
+        return False
+    if not body.strip() or not plain_line(body):
+        return False
+    return not _SCRIPT_SCHEME.match("".join(ch for ch in body if unicodedata.category(ch) != "Cf"))
+
+
+def presses_return(cmd: Command, held: Iterable[str] = ()) -> bool:
     """`press` or `hold` of Return, with or without modifiers (Enter is the
-    same key: commands.py maps it to return)."""
+    same key: commands.py maps it to return), or of a chord that submits
+    like it (RETURN_CHORDS: Control+M, Control+J, Control+O), also with
+    Control already held (`held`)."""
     if cmd.verb == "press":
-        return "return" in cmd.args["keys"]
-    return cmd.verb == "hold" and cmd.args.get("key") == "return"
+        return return_chord([*cmd.args["keys"], *held])
+    return cmd.verb == "hold" and return_chord([str(cmd.args.get("key")), *held])
 
 
 def search_or_address_field(el: dict) -> bool:
@@ -1550,6 +2049,7 @@ CODE_EDITOR_APPS = frozenset(
 )
 EDITOR_APPS = DOCUMENT_APPS | CODE_EDITOR_APPS
 MULTILINE_ROLES = {"AXTextArea", "document"}
+MULTILINE_REASON = "multiline text presses Return"
 # How a code editor's own text area names itself: Xcode's "Source Editor",
 # VS Code's and Cursor's "Editor content; ...", JetBrains' "Editor for
 # <file>". At the start of its name; anything else is unsure, and asks.
@@ -1561,6 +2061,118 @@ CHAT_LIKE = re.compile(
 # A terminal view (an editor's built-in terminal, a debug console): Return
 # runs the line, as in Terminal.app.
 TERMINAL_LIKE = re.compile(r"(?i)\b(terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty)\b")
+# Terminal apps (macOS bundle ids, lowercase): any text area or document in
+# one is the terminal.
+TERMINAL_APPS = frozenset(
+    {
+        "com.apple.terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.warp-stable",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "io.alacritty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper",
+        "com.mitchellh.ghostty",
+    }
+)
+# Front apps where a Return with unknown focus may run a shell line (macOS
+# bundle ids, lowercase, matched whole after case folding, never as a
+# substring): there it asks whatever the confirmations setting
+# (SafetyGate._submits_unseen). The terminal apps above, editors and IDEs with
+# a built-in terminal, and remote desktop, screen sharing and virtual machine
+# apps, where a Return can run a remote or guest shell. With any other known
+# front app an unknown-focus Return follows the confirmations switch, as on
+# main; with no front app known it asks.
+SHELL_LINE_APPS = TERMINAL_APPS | frozenset(
+    {
+        # Editors and IDEs with a built-in terminal.
+        "com.microsoft.vscode",
+        "com.microsoft.vscodeinsiders",
+        "com.vscodium",
+        "com.todesktop.230313mzl4w4u92",  # Cursor
+        "com.exafunction.windsurf",
+        "dev.zed.zed",
+        "com.panic.nova",
+        "com.jetbrains.intellij",
+        "com.jetbrains.intellij.ce",
+        "com.jetbrains.pycharm",
+        "com.jetbrains.pycharm.ce",
+        "com.jetbrains.webstorm",
+        "com.jetbrains.goland",
+        "com.jetbrains.clion",
+        "com.jetbrains.rider",
+        "com.jetbrains.phpstorm",
+        "com.jetbrains.rubymine",
+        "com.jetbrains.datagrip",
+        "com.google.android.studio",
+        "org.gnu.emacs",
+        "org.vim.macvim",
+        # Remote desktop, screen sharing and virtual machines.
+        "com.apple.screensharing",
+        "com.microsoft.rdc.macos",
+        "com.microsoft.rdc.mac",
+        "com.realvnc.vncviewer",
+        "com.teamviewer.teamviewer",
+        "com.philandro.anydesk",
+        "com.p5sys.jump.mac.viewer",
+        "tv.parsec.www",
+        "com.parallels.desktop.console",
+        "com.vmware.fusion",
+        "com.utmapp.utm",
+    }
+)
+
+
+def may_run_shell_line(app: str | None) -> bool:
+    """A Return with unknown focus may run a shell line in the front app
+    `app` (a bundle id): none is known, or it is one of SHELL_LINE_APPS."""
+    return not app or app.casefold() in SHELL_LINE_APPS
+
+
+def terminal_view(el: object, app: str | None = None) -> bool:
+    """A terminal: the role says so (TERMINAL_ROLES), or a text input in a
+    terminal app (`app`, the bundle id), or one that, or whose surroundings,
+    read like a terminal (TERMINAL_LIKE: a Terminal text area, an editor's
+    terminal panel, a PowerShell window)."""
+    if not isinstance(el, dict):
+        return False
+    role = str(el.get("role") or "")
+    if role in TERMINAL_ROLES:
+        return True
+    if role not in TEXT_INPUT_ROLES and role not in MULTILINE_ROLES:
+        return False
+    if (app or "").lower() in TERMINAL_APPS:
+        return True
+    return any(TERMINAL_LIKE.search(n.replace("_", " ")) for n in element_surroundings(el))
+
+
+# Roles where Return picks or presses what is selected and runs no line: a
+# list, table, tree or menu and their rows, a button, a tab. Lowercase,
+# without macOS's AX.
+NO_LINE_ROLES = frozenset(
+    {
+        "list", "outline", "table", "tree", "browser", "row", "outlinerow", "cell", "listitem", "list item",
+        "treeitem", "tree item", "menu", "menubar", "menubaritem", "menuitem", "menu item", "button",
+        "push button", "pushbutton", "checkbox", "check box", "radiobutton", "radio button", "popupbutton",
+        "tab", "tabgroup", "page tab", "page tab list", "link",
+    }
+)  # fmt: skip
+
+
+def runs_line(el: object, app: str | None = None) -> bool:
+    """Whether Return at the element may run a line the gate did not see
+    typed: anything but a NO_LINE_ROLES element or a single-line field
+    (SINGLE_LINE_ROLES, where Return searches or opens an address) that is
+    not a terminal's (terminal_view). An element without a role counts."""
+    if not isinstance(el, dict):
+        return True
+    if terminal_view(el, app):
+        return True
+    if str(el.get("role") or "") in SINGLE_LINE_ROLES:
+        return False
+    role = str(el.get("role") or "").lower().replace("_", " ")
+    return (role[2:] if role.startswith("ax") else role) not in NO_LINE_ROLES
 
 
 def element_surroundings(el: dict) -> list[str]:
@@ -1602,9 +2214,10 @@ def return_may_send(el: object, app: str | None = None) -> bool:
 
 
 def is_focus_key(cmd: Command) -> bool:
-    """`press` or `hold` of Space or Return: it presses whatever has focus."""
+    """`press` or `hold` of Space or Return, or a press of a chord that
+    submits like Return (RETURN_CHORDS): it presses whatever has focus."""
     if cmd.verb == "press":
-        return bool(set(cmd.args["keys"]) & FOCUS_KEYS)
+        return bool(set(cmd.args["keys"]) & FOCUS_KEYS) or return_chord(cmd.args["keys"])
     return cmd.verb == "hold" and cmd.args.get("key") in FOCUS_KEYS
 
 
@@ -1623,6 +2236,31 @@ def fires_at_point(cmd: Command) -> bool:
     if cmd.verb in ("click", "double"):
         return "x" in cmd.args
     return cmd.verb == "drag" or (cmd.verb == "release" and cmd.args.get("key") == "mouse")
+
+
+def pastes(keys: set[str]) -> bool:
+    """A key line that pastes the clipboard into what has focus: Cmd+V or
+    Control+V, Paste and Match Style included."""
+    keys = {_unside(k) for k in keys}
+    return "v" in keys and bool(keys & {"cmd", "control"})
+
+
+# A target the brain took from the client's fresh focus report (client.state
+# ax_focus), not from its own plan: what keys reach now, whatever the line names.
+REPORTED_FOCUS = "reported_focus"
+# Push buttons on every client: Space and Return press them.
+BUTTON_ROLES = frozenset({"axbutton", "button", "push button", "pushbutton", "push_button"})
+
+
+def focused_button(els: Sequence[dict]) -> str:
+    """Why a Space, Return or typed space asks when the client reports a
+    button has focus, or "": an older client types through keys into
+    whatever has focus, so a dialog's default button takes the space.
+    Worded so the confirmation names it (dispatch.ask)."""
+    for el in els:
+        if isinstance(el, dict) and str(el.get("role") or "").strip().lower() in BUTTON_ROLES:
+            return f"the focused element is {element_describe(el)}, where a space or Return presses it"
+    return ""
 
 
 def presses_focus(cmd: Command) -> bool:
@@ -1660,9 +2298,6 @@ def _tab_then_press(text: str) -> bool:
 # asks.
 TYPED_LINE_CAP = 4000
 TYPED_LINE_NOTE = " (the whole typed line)"
-# Control+M is a carriage return and Control+J a line feed in a terminal: both
-# run the line like Return.
-RETURN_CHORDS = [{"control", "m"}, {"control", "j"}]
 
 
 @dataclass
@@ -1672,6 +2307,33 @@ class TypedLine:
 
     text: str = ""
     overflow: bool = False
+    # A key changed the line where the gate cannot follow (UNSEEN_KEY_CHORDS:
+    # history recall, a paste, a cursor move): `text` is not what Return runs.
+    unknown: bool = False
+
+
+# Keys after which the line typed so far is not what Return will run: a
+# history recall (Up, Down, Control+P, Control+N, a Control+R search), a
+# paste (Cmd+V, Control+V, Control+Shift+V, Control+Y's yank),
+# and a cursor move, after which typed text lands mid-line (Left, Right,
+# Home, End, Control+A, E, B or F, Option or Cmd with an arrow, Option+B or F).
+UNSEEN_KEYS = frozenset({"up", "down", "left", "right", "home", "end"})
+UNSEEN_KEY_CHORDS = [
+    *({"control", k} for k in ("p", "n", "r", "a", "e", "b", "f", "y", "v")),
+    {"cmd", "v"},
+    {"option", "b"},
+    {"option", "f"},
+]
+
+
+def leaves_line_unseen(keys: Iterable[str]) -> bool:
+    """Keys down together that recall, paste or move the caret in a line
+    (UNSEEN_KEYS, UNSEEN_KEY_CHORDS), with sides folded."""
+    down = {_unside(k) for k in keys}
+    return bool(down & UNSEEN_KEYS) or any(c <= down for c in UNSEEN_KEY_CHORDS)
+
+
+UNSEEN_LINE_REASON = "the line was recalled, pasted or edited with keys the gate cannot follow"
 
 
 def line_after(text: str) -> str | None:
@@ -1821,8 +2483,15 @@ SENSITIVE_FIELD = re.compile(rf"{_SENSITIVE_LATIN}|{_SENSITIVE_OTHER}|\b(pin|key
 # `readings()` copy of the names of what the action lands on (the element,
 # its dialog, the focused field), never on typed text. Sends and deletes are
 # not here: they follow the confirmations switch.
+# A password name may be spelled apart (Pass code, pass-phrase, pass_word,
+# pass.word, Pass-wort) or the Unix way (passwd, passwd2, user_passwd); a
+# separator is one space, dot, hyphen or underscore (public #3254). Words
+# that only start with pass (passport, passenger, passive) or end with it
+# (compass, bypass) are not names for one.
+_PASS_SEP = r"[ ._-]?"
 _CREDENTIAL_NAMES = (
-    r"\bpass(?:word|code|phrase|wort)s?\b|\bpwd\b|\b(?:enter (?:your |the )?)?pin (?:code|number)\b|\benter (?:your |the )?pin\b|"
+    rf"\bpass{_PASS_SEP}(?:word|code|phrase|wort)s?\b|\bpasswd\d*\b|\bpwd\b|"
+    r"\b(?:enter (?:your |the )?)?pin (?:code|number)\b|\benter (?:your |the )?pin\b|"
     r"kennw|wachtw|contrase|\bsenha|mot de passe|"
     r"\b(?:user ?name|login|log ?in|logon|sign ?in|signin|credentials?|apple ?id)\b|"
     r"benutzername|\bidentifiant|nom d'utilisateur|nombre de usuario|nome utente|gebruikersnaam|nazwa uzytkownika|"
@@ -1943,10 +2612,12 @@ ALWAYS_ASK_NAMES = (
 _PIN = re.compile(r"\bPIN\b")
 # Names that carry an always-ask word but do not enter credentials, sign or
 # pay: forgotten-password links, show/hide password toggles, and checking
-# out a branch. Taken out of the name before matching.
+# out a branch. Taken out of the name before matching. A password spelled
+# apart reads the same way here as in _CREDENTIAL_NAMES ("Forgot pass code?",
+# "Show pass-word"): those names asked for nothing before public #3254.
 _NOT_ALWAYS = re.compile(
-    r"\bforgot(?:ten)? (?:your |my |the )?(?:password|passcode|user ?name|login|pin)\b\??"
-    r"|\b(?:show|hide|reveal|view) (?:the )?password\b"
+    rf"\bforgot(?:ten)? (?:your |my |the )?(?:pass{_PASS_SEP}(?:word|code)|user ?name|login|pin)\b\??"
+    rf"|\b(?:show|hide|reveal|view) (?:the )?pass{_PASS_SEP}word\b"
     r"|\bcheck ?-?out (?:a |the |this )?(?:new )?(?:branch|tag|commit|revision|files?|remote|pr|pull request)\b"
     r"|\bgit checkout\b",
     re.I,
@@ -2014,8 +2685,8 @@ _NAV_ROLES = {
 _FIELD_ROLES = {"textfield", "textarea", "searchfield", "combobox", "securetextfield", "field", "document"}
 _NAV_NOUNS = re.compile(
     r"\b(?:payments|payment (?:methods?|settings|history|options|details|info(?:rmation)?|successful|received|"
-    r"failed|pending|due)|passwords|passcodes|passkeys?|login items?|apple id|credentials|user ?names|"
-    r"signatures|subscriptions|purchases|purchased|billing)\b",
+    rf"failed|pending|due)|pass{_PASS_SEP}words|pass{_PASS_SEP}codes|passkeys?|login items?|apple id|credentials|"
+    r"user ?names|signatures|subscriptions|purchases|purchased|billing)\b",
     re.I,
 )
 _PRESS_ONLY = re.compile(
@@ -2049,6 +2720,113 @@ _DIALOG_PASSES = re.compile(
     re.I,
 )
 _DIALOG_SETTINGS = re.compile(r"\b(?:settings|preferences)\b", re.I)
+# A button that only goes on with what the dialog or page says: when that
+# text is a charge ("You will be charged $49.00 today."), the button pays.
+# Read without marks, case folded; "Agree and continue", "Yes, continue" and
+# "Continue →" are made of these too.
+_GENERIC_WORD = re.compile(
+    r"^(?:continue|confirm|ok|okay|yes|next|agree|i agree|accept|proceed|"
+    r"start(?: (?:my|your|the))?(?: free)? trial|"
+    r"continuer|confirmer|oui|suivant|valider|accepter|"  # fr
+    r"weiter|fortfahren|bestatigen|bestaetigen|ja|annehmen|akzeptieren|"  # de
+    r"continuar|confirmar|si|siguiente|aceptar|"  # es
+    r"continua|conferma|avanti|accetta|"  # it
+    r"sim|proximo|seguinte|aceitar)$",  # pt
+)
+_GENERIC_JOIN = re.compile(r"\s*(?:,|&|\+|\band\b|\bet\b|\bund\b|\by\b|\be\b)\s*")
+_GENERIC_TRIM = " .!…→›»>-–—:"
+# Money taken: a charge on any page ("You will be charged", "renews at",
+# "due today"), in the languages of the gate's other lists.
+_CHARGED = re.compile(
+    r"\bcharged\b|\bcharges? (?:you|your)\b|\bwill charge\b|\bbilled\b|\bbill (?:you|your)\b|\bdebited\b|"
+    r"\bauto-?renew|\brenews? (?:at|for|on|automatically|each|every|monthly|yearly|annually)\b|"
+    r"\brenewal (?:price|fee|charge|amount)\b|\btrial ends\b|\bafter (?:the |your )?(?:free )?trial\b|"
+    r"\bdue (?:today|now)\b|\brecurring (?:charge|payment|billing|fee)s?\b|"
+    r"\b(?:monthly|yearly|annual) (?:fee|price|charge|payment|subscription)\b|"
+    r"\bberechnet\b|\babgebucht\b|\bbelastet\b|verlangert sich|automatisch verlangert|"  # de
+    r"\bdebite(?:e|es|s)?\b|\bpreleve(?:e|es|s)?\b|\bfacture(?:e|es|s)?\b|renouvel(?:e|ee|lement) automatique|"  # fr
+    r"\bse (?:le|te|les|os) cobrar|\bcobrar(?:a|an|emos)\b|\bcobrad[oa]s?\b|\bcargo de\b|"
+    r"renueva automaticamente|renovacion automatica|"  # es
+    r"\baddebitat[oaie]\b|\baddebiter(?:emo|a|anno)\b|rinnovo automatico|si rinnova|"  # it
+    r"\bsera cobrad|\bcobranca\b|renova automaticamente|renovacao automatica",  # pt
+)
+# Words that are about money only in a dialog that asks to go on: there
+# "Payment", "Subscription" or "Renew" is what Continue agrees to.
+_CHARGE_WEAK = re.compile(
+    r"\bpayments?\b|\bsubscri(?:be|ption)\b|\brenew(?:s|al)?\b|\bberechnung|\bzahlung|\babonnement|"
+    r"\bpaiement|\babonnement|\bsuscripci|\bpago\b|\babbonamento|\bpagamento|\bassinatura"
+)
+# Not a charge: free things, a battery's charge, money coming back.
+_NOT_CHARGE = re.compile(
+    r"\bfree of charge\b|\bno (?:extra )?charge\b|\bat no (?:extra )?cost\b|\bfully charged\b|\bbattery\b|"
+    r"\bcharging\b|\bsans frais\b|\bgratuit\w*|\bkostenlos\w*|\bgratis\b"
+)
+_REFUND = re.compile(r"\brefund\w*|\bcredited\b|\bremboursement|\brembours|\berstattung|\breembolso|\brimborso")
+# A currency amount (_AMOUNT and a few more currencies).
+_CHARGE_AMOUNT = (
+    rf"(?:{_AMOUNT}"
+    r"|(?:\brs\.?|\br\$|\bbrl\b|\bmxn\b|\bpln\b|\bsek\b|\bnok\b|\bdkk\b|[₪₫฿])\s*\d[\d.,\s]*"
+    r"|\d[\d.,\s]*\s*(?:kr\b|zl\b|zł|\bpln\b|\bsek\b|\bnok\b|\bdkk\b|\bbrl\b|[₪₫฿]))"
+)
+_CHARGE_AMOUNT_RX = re.compile(_CHARGE_AMOUNT, re.I)
+# A price that repeats: "$9.99/month", "9,99 €/Monat", "4,99 € par mois".
+_RECURRING_PRICE = re.compile(
+    rf"{_CHARGE_AMOUNT}\s*(?:/|\b(?:per|pro|par|al|por|a|ao|each|every)\b)\s*"
+    r"(?:mo|month|monat|mois|mese|mes|yr|year|jahr|an|anno|ano|wk|week|woche|semaine|settimana|semana)\b",
+    re.I,
+)
+
+
+def charge_signal(text: str, dialog: bool = True) -> bool:
+    """`text` says money is charged. Anywhere: a charge ("charged",
+    "billed", "renews at", "due today") or a repeating price ("$9.99/month").
+    In the dialog of the button (`dialog`), also a currency amount (not a
+    refund) or a word like Payment or Subscription (not in a settings pane)."""
+    if not text:
+        return False
+    for r in readings(_NAV_NOUNS.sub(" ", text)):
+        r = _NOT_CHARGE.sub(" ", r)
+        if _CHARGED.search(r) or _RECURRING_PRICE.search(r):
+            return True
+        if not dialog or _DIALOG_SETTINGS.search(r):
+            continue
+        if _CHARGE_WEAK.search(r) or (_CHARGE_AMOUNT_RX.search(r) and not _REFUND.search(r)):
+            return True
+    return False
+
+
+def generic_confirm(name: str) -> bool:
+    """A button that only goes on: Continue, OK, Next, "Agree and continue",
+    "Yes, continue", "Continue →"."""
+    n = strip_marks(name).casefold().strip(_GENERIC_TRIM)
+    parts = [p.strip(_GENERIC_TRIM) for p in _GENERIC_JOIN.split(n)]
+    return bool(n) and all(p and _GENERIC_WORD.match(p) for p in parts)
+
+
+def charge_around(el: dict, screen: Sequence[dict] = ()) -> str:
+    """The text that makes a generic confirm button (`el`: Continue, OK,
+    Next, Start trial ...) pay, or "": its dialog, ancestor, layer or context
+    (charge_signal in a dialog), or a text element of its dialog, or, when it
+    has none, any text on the screen that says money is charged. A price or
+    a "Subscribe" label alone elsewhere on a page does not count."""
+    if not generic_confirm(element_name(el)):
+        return ""
+    for k in ("dialog", "ancestor", "layer", "context"):
+        v = el.get(k)
+        if isinstance(v, str) and charge_signal(v, dialog=k != "ancestor"):
+            return v.strip()
+    dialog = element_dialog(el)
+    for e in screen:
+        if not isinstance(e, dict) or e is el or _kind(e) != "text":
+            continue
+        if dialog and element_dialog(e) != dialog:
+            continue
+        # Static text carries its words as the value.
+        value = e.get("value") if isinstance(e.get("value"), str) else ""
+        for n in element_names(e) + [value]:
+            if charge_signal(n, dialog=bool(dialog)):
+                return n.strip()
+    return ""
 
 
 def _kind(el: dict) -> str:
@@ -2071,10 +2849,14 @@ def _named(el: dict, kind: str) -> tuple[list[str], tuple[re.Pattern, ...]]:
     if kind == "cell":
         return [], ()
     if kind == "field":
-        own = [v.strip() for k in NAME_KEYS if isinstance(v := el.get(k), str) and v.strip()]
-        if element_role(el) == "searchfield" or any(_FREE_TEXT.match(n) for n in own):
+        if element_role(el) == "searchfield":
             return [], ()
-        return own, (_PRESS_ONLY,)
+        # A name that invites free text ("Write here...", "Search") is what
+        # the user types about, not what the field is; the field's other
+        # names still count, so a field titled "Password" with a "Write
+        # here..." placeholder asks (public #3208).
+        own = [v.strip() for k in NAME_KEYS if isinstance(v := el.get(k), str) and v.strip()]
+        return [n for n in own if not _FREE_TEXT.match(n)], (_PRESS_ONLY,)
     if kind == "text":
         return element_names(el), (_NAV_NOUNS, _CREDENTIALS_MASK)
     if kind == "nav":
@@ -2083,7 +2865,9 @@ def _named(el: dict, kind: str) -> tuple[list[str], tuple[re.Pattern, ...]]:
 
 
 def _strong_categories(screen: Sequence[dict]) -> set[str]:
-    """The categories elements on the screen name without a weak name."""
+    """The categories elements on the screen name without a weak name, also
+    those scrolled out of view (`offscreen`): "Card number" up the page still
+    makes "Expiry date" ask."""
     out: set[str] = set()
     for e in screen:
         if not isinstance(e, dict):
@@ -2101,7 +2885,9 @@ def _says(text: str, category: str) -> bool:
 
 
 def _container(el: dict, screen: Sequence[dict]) -> dict | None:
-    """The smallest button-like element on the screen around `el`'s centre."""
+    """The smallest button-like element on the screen around `el`'s centre,
+    also one out of view (`offscreen`): those are the rows main listed, so
+    text inside a hidden "Pay now" button asks as it did there."""
     try:
         cx, cy = el["x"] + el["w"] / 2, el["y"] + el["h"] / 2
     except (KeyError, TypeError):
@@ -2144,6 +2930,59 @@ TEXT_FIELD_ROLES = {
 def text_field(el: object) -> bool:
     """A field that takes typed text (a password field included)."""
     return isinstance(el, dict) and (el.get("role") in TEXT_FIELD_ROLES or secure_field(el))
+
+
+def deletes_selection(keys: set[str], focus: Sequence[dict]) -> str:
+    """Why a line that puts down Delete or Forward Delete (`keys`, with any
+    held keys) asks whatever the score, or "": "" when it puts neither down,
+    or when every element with keyboard focus (`focus`: the brain's planned
+    focus and the client's report) is a text input, where it erases text.
+    Worded so the confirmation names the element (dispatch.ask)."""
+    if not keys & DELETE_KEYS:
+        return ""
+    if not focus:
+        return f"the focused element is unknown, {DELETE_REASON}"
+    for el in focus:
+        if not text_input(el):
+            what = element_describe(el) if isinstance(el, dict) else "unknown"
+            return f"the focused element is {what}, {DELETE_REASON}"
+    return ""
+
+
+# Elements that never take keyboard focus away from a field: labels and headings.
+_LABEL_ROLES = {"statictext", "text", "heading"}
+
+
+def fields_only(screen: Sequence[dict]) -> list[dict]:
+    """The screen's text inputs when nothing else on it could have focus
+    (only fields, labels and headings: Backspace in the Subject field of a
+    message whose focus nobody reported), else []. A row, cell, button or
+    anything else on the screen, or no screen at all, keeps focus unknown."""
+    els = [e for e in screen if isinstance(e, dict)]
+    fields = [e for e in els if text_input(e)]
+    if fields and all(text_input(e) or element_role(e) in _LABEL_ROLES for e in els):
+        return fields
+    return []
+
+
+def text_input(el: object) -> bool:
+    """A text input on any client, a password field included."""
+    return text_field(el) or (isinstance(el, dict) and el.get("role") in TEXT_INPUT_ROLES)
+
+
+# Keys that edit in place in a text input and leave the caret there: Delete,
+# Forward Delete, Left, Right, Home and End with any modifiers, and select
+# all. Up, Down and the page keys are left out: in a combo box they can move
+# focus to its list.
+EDIT_KEYS = frozenset({"delete", "forwarddelete", "left", "right", "home", "end"})
+
+
+def edits_in_place(keys: set[str]) -> bool:
+    """A key line (`keys`, unsided, held keys included) that keeps the caret
+    in the text input it was in: the Delete floor still knows the field for
+    the next Backspace (the brain's `_edit_focus`)."""
+    plain = keys - MODIFIER_KEYS
+    return plain <= EDIT_KEYS or (plain == {"a"} and bool(keys & {"cmd", "control"}))
 
 
 def _quoted_name(described: str) -> str:
@@ -2198,6 +3037,10 @@ def always_ask_target(el: object, screen: Sequence[dict] = (), context: str = ""
         and counts(cat, dialog)
     ):
         return f"{cat}: {element_describe(el)} in dialog {quote(dialog[:80])}"
+    # Continue, OK or Next under "You will be charged $49.00 today.": the
+    # button agrees to the charge (purchases and payments always ask).
+    if kind in ("press", "nav") and (charge := charge_around(el, screen)):
+        return f"payment: {element_describe(el)} under {quote(charge[:80])}"
     return ""
 
 
@@ -2208,15 +3051,16 @@ def _described(under: str) -> dict | None:
 
 
 def empties_bin_target(
-    els: Sequence[dict], under: str = "", screen: Sequence[dict] = (), app: str | None = None
+    els: Sequence[dict], under: str = "", screen: Sequence[dict] = (), app: str | None = None, context: str = ""
 ) -> str:
     """Why the target empties a trash or bin, or "": its own name says so
     ("Empty Recycle Bin"), or it is a short "Empty" (Vider, Leeren) with a
     bin named in its ancestor or dialog, or as an element of this turn's
     table ("Trash" in Finder's Trash window), or anywhere in Finder (`app`,
     its bundle id), whose only Empty button empties the Trash: the client
-    sends no window titles. A floor on every path, whatever the decider
-    scored (SafetyGate._checked)."""
+    sends no window titles, or in a task (`context`) about a bin ("Clean up
+    the Trash"): without a focus report nothing else names Finder. A floor
+    on every path, whatever the decider scored (SafetyGate._checked)."""
     if not els and under:
         d = _described(under)
         els = [d] if d is not None else []
@@ -2233,6 +3077,8 @@ def empties_bin_target(
             place = next((t.strip() for t in texts if names_bin(t, whole=True)), "")
         if not place and (app or "").lower() == "com.apple.finder":
             place = "the Trash in Finder"
+        if not place and context and names_bin(context, whole=False):
+            place = f"the bin the task names ({context.strip()[:60]})"
         if place:
             return f"target is {element_describe(el)}, which empties {quote(place[:80])}"
     return ""
@@ -2254,15 +3100,18 @@ def _breaks_then_goes_on(text: str) -> bool:
 
 def lands_blind(cmd: Command) -> bool:
     """A line that lands on something the brain names from the screen: a
-    pixel click, double click or drag, holding or releasing the mouse, and
-    Space or Return (pressed, held or typed) on whatever has focus. Element
-    lines carry their element; a scroll, a move or a shortcut presses
-    nothing."""
+    pixel click, double click or drag, holding or releasing the mouse, Space
+    or Return (pressed or held) on whatever has focus, and any typed text
+    there: one word with no space still lands in a field the gate cannot
+    name, which may be a password field (public #3208). Element lines carry
+    their element; a scroll, a move or a shortcut presses nothing."""
     v, a = cmd.verb, cmd.args
     if v in ("click", "double", "drag"):
         return True
     if v in ("hold", "release") and a.get("key") in ("mouse", "all"):
         return True
+    if v in TEXT_VERBS:
+        return command_element(cmd) is None
     return presses_focus(cmd) and command_element(cmd) is None
 
 
@@ -2324,6 +3173,21 @@ class Verdict:
     # The user said yes to this line (finalize). Sent to the client as
     # `confirmed`: a client types into a password field only with it.
     confirmed: bool = False
+    # Public #3172: where the keys of this line will go, `App, window title`,
+    # shown in the terminal prompt so the yes is for that window. Set only
+    # for a line bound to its planned window; "" keeps the prompt as it was.
+    into: str = ""
+
+
+# The longest window title the prompt shows (titles can hold private text).
+PROMPT_TITLE_CHARS = 60
+
+
+def prompt_label(text: str, limit: int = PROMPT_TITLE_CHARS) -> str:
+    """A name or window title as the prompt shows it: printable characters
+    only, whitespace runs as one space, cut to `limit` with an ellipsis."""
+    clean = " ".join("".join(ch if ch.isprintable() else " " for ch in text or "").split())
+    return clean if len(clean) <= limit else clean[: limit - 1].rstrip() + "…"
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2371,6 +3235,11 @@ class SafetyGate:
         fast_path: bool = True,
     ):
         self.fast_path = fast_path
+        # The user's own request (the task text, never screen or planner
+        # text): a lock, sleep, log out, restart, shut down or force quit runs
+        # only when it names that action (system_check). `assess` keeps the
+        # last one it was given; "" names nothing.
+        self.request = ""
         # Direct commands (MCP act, Live act) have no task text behind them:
         # the brain sets this while it runs them (dispatch.SessionBrain.raw).
         # A pixel click, drag or mouse release on no element the table names,
@@ -2391,6 +3260,21 @@ class SafetyGate:
         self.live = live
         self.confirmations = confirmations
         self.held: set[str] = set()
+        # Lines whose typed line breaks assess let into a document's text
+        # area (_inserts_lines), by id, until finalize: ordered_verdict skips
+        # that one rule for them, and only for the same Command object.
+        self._editor_lines: dict[int, Command] = {}
+        # The browser tab exception to the close rule (_closes_asked_tab):
+        # lines assess let through, by id until finalize, and whether a line
+        # of this task typed or pasted anything (then cmd+w asks again).
+        self._close_tab_lines: dict[int, Command] = {}
+        # Returns assess found going to an element that runs no unseen line
+        # (runs_line: a list, a button, a search or address field), by id
+        # until finalize: a recall, paste or cursor key before it
+        # (typed_unknown) moved a selection or filled a field there, and
+        # line_check does not ask for it.
+        self._no_line_returns: dict[int, Command] = {}
+        self.typed_in_task = False
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
         self.line = TypedLine()
@@ -2417,14 +3301,22 @@ class SafetyGate:
     def typed_overflow(self, value: bool) -> None:
         self.line.overflow = value
 
+    @property
+    def typed_unknown(self) -> bool:
+        return self.line.unknown
+
+    @typed_unknown.setter
+    def typed_unknown(self, value: bool) -> None:
+        self.line.unknown = value
+
     def chords(self) -> bool:
         """Typed characters go down as chords (a held Cmd, Control or Option), not text."""
         return bool(self.held_keys() & CHORD_MODIFIERS)
 
     def enters_line(self, cmd: Command) -> bool:
         """The line runs: Return goes down (`press` or `hold` of it, or typed
-        text with a line break), or Control+M or Control+J, as a combo or as a
-        typed m or j under a held Control."""
+        text with a line break), or a RETURN_CHORDS chord (Control+M, J or O),
+        as a combo or as a typed m, j or o under a held Control."""
         if cmd.verb == "press":
             keys = {_unside(k) for k in cmd.args["keys"]}
         elif cmd.verb == "hold":
@@ -2432,14 +3324,11 @@ class SafetyGate:
         elif cmd.verb in TEXT_VERBS:
             text = cmd.args["text"]
             if "control" in self.held_keys():
-                return any(typed_key(ch) in ("m", "j", "return") for ch in text)
+                return any(typed_key(ch) in ("m", "j", "o", "return") for ch in text)
             return has_line_break(text)
         else:
             return False
-        if "return" in keys:
-            return True
-        keys |= self.held_keys() & {"control"}
-        return any(c <= keys for c in RETURN_CHORDS)
+        return return_chord(keys | (self.held_keys() & {"control"}))
 
     def keys_down(self, cmd: Command, held: Iterable[str] = ()) -> set[str]:
         """The keys a press or key hold puts down together, with the keys
@@ -2451,11 +3340,19 @@ class SafetyGate:
         else:
             return set()
         keys |= self.held_keys(held)
-        return {_unside(k) for k in keys}
+        return {self.key_name(k) for k in keys}
 
     def held_keys(self, held: Iterable[str] = ()) -> set[str]:
         """Keys held down: by earlier planned lines and by lines that ran."""
-        return {_unside(k) for k in set(held) | self.held} - {"mouse"}
+        return {self.key_name(k) for k in set(held) | self.held} - {"mouse"}
+
+    def key_name(self, k: str) -> str:
+        """The key as the combo tables name it. A brain running on Windows
+        spells Delete "forwarddelete" even for a Mac client (act/keys.py
+        normalize_key), so on macOS that spelling is the Mac delete key;
+        without this cmd+delete would pass as an unknown combo."""
+        k = _unside(k)
+        return "delete" if k == "forwarddelete" and self.platform == "macos" else k
 
     def mouse_held(self, held: Iterable[str] = ()) -> bool:
         return "mouse" in set(held) | self.held
@@ -2478,9 +3375,12 @@ class SafetyGate:
         # The Windows check reads the raw text: normalize_for_deny drops
         # backslashes, which are path separators on Windows.
         joined = join_continuations(text)
+        plain = normalize_for_deny(text)
+        joined_plain = normalize_for_deny(joined) if joined != text else None
         if (
-            DENY_TEXT.search(normalize_for_deny(text))
-            or (joined != text and DENY_TEXT.search(normalize_for_deny(joined)))
+            DENY_TEXT.search(plain)
+            or runs_downloaded_file(plain)
+            or (joined_plain is not None and (DENY_TEXT.search(joined_plain) or runs_downloaded_file(joined_plain)))
             or (self.platform == "windows" and windows_deny(text))
         ):
             return Verdict("deny", "dangerous shell text")
@@ -2509,7 +3409,7 @@ class SafetyGate:
                 return v
             if has_line_break(text):
                 # Typing this presses Return mid-text in whatever app has focus.
-                return Verdict("confirm", "multiline text presses Return")
+                return Verdict("confirm", MULTILINE_REASON)
             mods = self.held_keys(held) & CHORD_MODIFIERS
             if mods:
                 # Under a held Cmd, Control or Option each typed character is
@@ -2525,6 +3425,161 @@ class SafetyGate:
             # repeats as Cmd+Delete.
             return self._combo(keys)
         return None
+
+    def _chords(self, cmd: Command, held: Iterable[str] = ()) -> list[set[str]]:
+        """Every key chord the line puts down, as rule_check reads them: a
+        press or key hold with the keys held, and under a held Cmd, Control
+        or Option each typed character."""
+        out = []
+        keys = self.keys_down(cmd, held)
+        if keys and (cmd.verb == "press" or not cmd.args.get("modifier") or keys - MODIFIER_KEYS):
+            out.append(keys)
+        if cmd.verb in TEXT_VERBS and self.held_keys(held) & CHORD_MODIFIERS:
+            out += [self.held_keys(held) | {typed_key(ch)} for ch in cmd.args["text"]]
+        return out
+
+    def target_app(self) -> str | None:
+        """The session's target app (WireGate: session.create's
+        `target_app`); None here. The clients read element tables from it
+        only, so it says whose element a table holds."""
+        return None
+
+    def system_target(
+        self,
+        cmd: Command,
+        held: Iterable[str] = (),
+        under: str = "",
+        targets: Sequence[dict] = (),
+        app: str | None = None,
+        screen: Sequence[dict] = (),
+    ) -> tuple[str, str]:
+        """(action, what) when the line locks the screen, sleeps, logs out,
+        restarts, shuts down or force quits (system_items.py), else ("", "").
+        An element the line presses (a click, AX press, drop, mouse release,
+        or Space or Return on the focused element) by its AX identifier
+        anywhere, or by its whole title in a system context (the Apple menu,
+        the system's own windows, the Windows and Linux shells: `app` is the
+        app in front, `screen` this turn's table); or a key chord."""
+        presses = cmd.verb in CHECK_VERBS - {"open"} or (
+            cmd.verb in ("hold", "release") and cmd.args.get("key") in ("mouse", "all", *FOCUS_KEYS)
+        )
+        if presses:
+            els = [e for e in self._elements(cmd, targets) if isinstance(e, dict)]
+            if not els and under and (d := _described(under)) is not None:
+                els = [d]
+            for el in els:
+                if action := id_action(str(el.get("id") or "")):
+                    return action, element_describe(el)
+                if _kind(el) in NOT_PRESSED:
+                    continue
+                if not system_context(el, [*screen, *els], self.platform, app, self.target_app()):
+                    continue
+                for n in element_names(el):
+                    if action := title_action(n, self.platform):
+                        return action, element_describe(el)
+        for keys in self._chords(cmd, held):
+            if action := chord_action(keys, self.platform):
+                return action, "+".join(sorted(keys))
+        return "", ""
+
+    def system_check(
+        self,
+        cmd: Command,
+        held: Iterable[str] = (),
+        under: str = "",
+        targets: Sequence[dict] = (),
+        request: str | None = None,
+        app: str | None = None,
+        screen: Sequence[dict] = (),
+    ) -> Verdict | None:
+        """Lock, sleep, log out, restart, shut down and force quit, in every
+        mode, at any risk score and with confirmations off: refused unless
+        the user's own request (`request`, else the last one `assess` was
+        given) names the action; when it does, it asks (`force`)."""
+        action, what = self.system_target(cmd, held, under, targets, app, screen)
+        if not action:
+            return None
+        effect = EFFECTS[action]
+        if request_names(self.request if request is None else request, action):
+            return Verdict("confirm", f"always asks: {what} {effect}", force=True)
+        return Verdict(
+            "deny",
+            f"refused: {what} {effect}, and the user's request does not ask for that. "
+            f"Freefall runs {SYSTEM_NAMES} only when the user's own request names it; do not try another way",
+        )
+
+    def permission_target(
+        self,
+        cmd: Command,
+        under: str = "",
+        targets: Sequence[dict] = (),
+        app: str | None = None,
+        screen: Sequence[dict] = (),
+    ) -> tuple[str, str] | None:
+        """(kind, what) when the line answers a system permission prompt
+        (permission_prompts.py): kind is the access it is about (local
+        network, automation, camera ...; "" when unknown), what names the
+        target. None otherwise. Only in the system's own prompt hosts and
+        System Settings' privacy panes, by the app in front (`app`) or the
+        session's target app: a website's or an app's own dialog ("This
+        site would like to use cookies") is not a system prompt."""
+        presses = cmd.verb in CHECK_VERBS - {"open"} or (
+            cmd.verb in ("hold", "release") and cmd.args.get("key") in ("mouse", "all", *FOCUS_KEYS)
+        )
+        acts = presses or cmd.verb == "hold"
+        els = [e for e in self._elements(cmd, targets) if isinstance(e, dict)] if presses else []
+        if presses and not els and under and (d := _described(under)) is not None:
+            els = [d]
+        # The dialog, sheet or alert around the element (and the client's
+        # focus report's), never page text such as an ancestor's name.
+        around = ("dialog", "layer", "context")
+
+        def texts(el: dict) -> str:
+            return " ".join(v for k in around if isinstance(v := el.get(k), str))
+
+        hosts = host_names(app, self.target_app())
+        if acts and hosts & perm.PROMPT_APPS:
+            # Keys and clicks go to the prompt the system shows in front.
+            dialogs = [texts(e) for e in [*els, *screen] if isinstance(e, dict)]
+            kind = next((k for t in dialogs if perm.prompt_text(t) and (k := perm.kind_of(t))), "")
+            front = sorted(hosts & perm.PROMPT_APPS)[0]
+            return kind, els and element_describe(els[0]) or f"a line while {front} is in front"
+        front = (app or "").lower()
+        if presses and (hosts & perm.SETTINGS_APPS or front.startswith("com.apple.settings.")):
+            names = [n for e in screen if isinstance(e, dict) for n in element_names(e)]
+            for el in els:
+                if not perm.grant_control(element_role(el), element_name(el)):
+                    continue
+                own = " ".join([*element_names(el), texts(el)])
+                if perm.privacy_pane(own) or any(perm.privacy_pane(n) for n in names):
+                    kind = perm.kind_of(own) or next((k for n in names if (k := perm.kind_of(n))), "")
+                    return kind, element_describe(el)
+        return None
+
+    def permission_check(
+        self,
+        cmd: Command,
+        under: str = "",
+        targets: Sequence[dict] = (),
+        app: str | None = None,
+        screen: Sequence[dict] = (),
+        request: str | None = None,
+    ) -> Verdict | None:
+        """A line that answers a system permission prompt, either way, in
+        every mode and with confirmations off: refused unless the user's own
+        request names that permission; when it does, it asks (`force`)."""
+        found = self.permission_target(cmd, under, targets, app, screen)
+        if found is None:
+            return None
+        kind, what = found
+        about = f" ({kind})" if kind else ""
+        if perm.request_names(self.request if request is None else request, kind):
+            return Verdict("confirm", f"always asks: {what} answers a system permission prompt{about}", force=True)
+        return Verdict(
+            "deny",
+            f"refused: {what} answers a system permission prompt{about}, and the user's request does not ask "
+            "for that. The user answers permission prompts; leave it for them and do not try another way",
+        )
 
     def needs_risk_check(self, cmd: Command, held: Iterable[str] = ()) -> bool:
         if self.mode != "off" and cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse":
@@ -2545,6 +3600,69 @@ class SafetyGate:
             keys = set(cmd.args["keys"])
             return not (keys <= SAFE_KEYS or keys in self.safe_combos)
         return True
+
+    def _inserts_lines(self, cmd: Command, targets: Sequence[dict], app: str | None, held: Iterable[str] = ()) -> bool:
+        """Typed line breaks land in a text area where Return starts a new
+        line: on macOS, in an editor app the brain knows is in front, the
+        client's fresh focus report (REPORTED_FOCUS) names that app's own
+        text area or document (editor_text_area: never a chat, prompt or
+        terminal box), and so does every other element the line names.
+        Unknown or stale focus, another app, a single-line field, or Windows
+        and Linux (their clients do not tell a multi-line field from a
+        single-line one) keep the ask, and so does a held Cmd, Control,
+        Option or mouse button (each typed character is then a chord, which
+        rule_check checks only after this rule).
+
+        Also, on every platform: one line and a single Return typed into a
+        browser's address bar or a search field (search_or_address_field),
+        where Return loads or searches (submits_one_line)."""
+        if cmd.verb not in TEXT_VERBS:
+            return False
+        if self.held_keys(held) & CHORD_MODIFIERS or self.mouse_held(held):
+            return False
+        reported = [t for t in targets if isinstance(t, dict) and t.get(REPORTED_FOCUS)]
+        els = [e for e in (*self._elements(cmd, targets), *reported) if isinstance(e, dict)]
+        if not reported or len(els) != len([*self._elements(cmd, targets), *reported]):
+            return False
+        if submits_one_line(cmd.args["text"]) and all(search_or_address_field(e) or _safari_bar(e) for e in els):
+            return True
+        if self.platform != "macos" or not app:
+            return False
+        return all(editor_text_area(e, app) for e in els)
+
+    def _may_type(self, cmd: Command) -> bool:
+        """A line that may put text into the page (typed_in_task): typed text,
+        a paste (Cmd+V, Control+V, also through a held Cmd), or any key press
+        or hold without Cmd, Control or Option but the navigation keys."""
+        if cmd.verb in TEXT_VERBS:
+            return True
+        if cmd.verb not in ("press", "hold") or cmd.args.get("key") in ("mouse", "all"):
+            return False
+        keys = self.keys_down(cmd, self.held)
+        if pastes(keys):
+            return True
+        plain = keys - MODIFIER_KEYS
+        return bool(plain) and not keys & CHORD_MODIFIERS and not plain <= SAFE_KEYS
+
+    def _closes_asked_tab(self, cmd: Command, held: Iterable[str], app: str | None, context: str) -> bool:
+        """The one exception to the close rule: `press cmd+w` with no other
+        key down (held keys included), on macOS, in a browser the brain knows
+        is in front (CLOSE_TAB_BROWSERS), when the task line itself asks to
+        close a tab or window (CLOSE_TAB_TASK, not the recent lines) and no
+        line of this task typed or pasted anything into it."""
+        if self.platform != "macos" or cmd.verb != "press" or self.typed_in_task:
+            return False
+        if set(cmd.args["keys"]) != {"cmd", "w"} or self.keys_down(cmd, held) != {"cmd", "w"} or self.mouse_held(held):
+            return False
+        if (app or "").lower() not in CLOSE_TAB_BROWSERS:
+            return False
+        # The whole task, every line of it up to the recent lines: a second
+        # line ("then send the draft") makes it more than a close request.
+        start = context.find("Task:")
+        if start < 0:
+            return False
+        task = context[start + 5 :].split("\nRecent:", 1)[0]
+        return CLOSE_TAB_TASK.fullmatch(task) is not None
 
     @staticmethod
     def _elements(cmd: Command, targets: Sequence[dict]) -> list[dict]:
@@ -2759,6 +3877,8 @@ class SafetyGate:
         app: str | None = None,
         screen: Sequence[dict] = (),
         blind: str = "",
+        focus: Sequence[dict] = (),
+        request: str | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -2778,14 +3898,44 @@ class SafetyGate:
         or mouse release on no known element, scored by the offline check,
         asks (`fires_at_point`).
 
-        `screen`: every element of this turn's table (a weak name such as an
-        expiry date asks when another element names a card). `blind`: why the
+        `screen`: every element of this turn's table, and those out of view
+        (`offscreen`): a weak name such as an expiry date asks when another
+        element names a card, also one scrolled away. `blind`: why the
         brain could not read what this line lands on although it reads the
         screen (no table for the frame, an older one, no named focus); a line
-        that lands somewhere then asks, whatever the confirmations setting."""
+        that lands somewhere then asks, whatever the confirmations setting.
+        `focus`: the elements with keyboard focus for a Delete or Forward
+        Delete key line (empty: unknown, so it asks; deletes_selection).
+        Only that floor reads it: the risk question is the same.
+        `request`: the user's own task text (None: the last one given), the
+        only text that lets a lock, sleep, log out, restart, shut down or
+        force quit ask instead of being refused (system_check)."""
+        if request is not None:
+            self.request = request
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        if (system := self.system_check(cmd, held, under, targets, app=app, screen=screen)) is not None:
+            # Before every score, floor and the confirmations switch: refused,
+            # or asked whatever the confirmations setting (`force`).
+            return system
+        if (prompt := self.permission_check(cmd, under, targets, app, screen)) is not None:
+            return prompt
+        if v is not None and v.reason == MULTILINE_REASON and self._inserts_lines(cmd, targets, app, held):
+            # Return adds a line in a document's text area (TextEdit, Notes):
+            # that one rule does not ask. The risk score and every floor
+            # below still do.
+            v = None
+            if len(self._editor_lines) > 64:  # lines assessed and never finalized: they ask again
+                self._editor_lines.clear()
+            self._editor_lines[id(cmd)] = cmd
+        if v is not None and v.reason.startswith(CLOSE_REASON) and self._closes_asked_tab(cmd, held, app, context):
+            # The browser tab the task asked to close (CLOSE_TAB_BROWSERS):
+            # that one rule does not ask. The risk score still runs.
+            v = None
+            if len(self._close_tab_lines) > 64:  # lines assessed and never finalized: they ask again
+                self._close_tab_lines.clear()
+            self._close_tab_lines[id(cmd)] = cmd
         if always := self.always_ask(cmd, under, targets, context, screen):
             # Credentials, signatures and payments ask whatever the score,
             # the fast path or the confirmations setting (ordered_verdict).
@@ -2798,14 +3948,68 @@ class SafetyGate:
         unread = blind if blind and lands_blind(cmd) else ""
         if not unread and cmd.verb in TEXT_VERBS:
             unread = self._leaves_field(cmd, targets, app, screen)
+        if not unread:
+            # A line that runs a terminal line (Return, Control+M, J or O, a
+            # typed line break) in a terminal, or where nobody knows what has
+            # focus in a front app that may run one (or no known front app),
+            # asks whatever the confirmations setting, as quit and
+            # close shortcuts do: the deny rules see only what the agent
+            # typed, not what the shell will run.
+            unread = self._submits_unseen(cmd, under, targets, held, app, focus)
+        if not unread and self.submits(cmd, held):
+            els = self._elements(cmd, targets) or [e for e in focus if isinstance(e, dict)]
+            if els and not any(runs_line(el, app if self.platform == "macos" else None) for el in els):
+                if len(self._no_line_returns) > 64:  # assessed and never finalized: they ask again
+                    self._no_line_returns.clear()
+                self._no_line_returns[id(cmd)] = cmd
         if unread:
             allow_fast = False
-        v = await self._checked(cmd, v, frame, context, under, targets, held, allow_fast, app, screen)
+        v = await self._checked(cmd, v, frame, context, under, targets, held, allow_fast, app, screen, focus)
         if unread and v.action != "deny":
             if v.action == "allow":
                 return Verdict("confirm", f"always asks: {unread}", v.risk, v.decision_ms, v.backend, force=True)
             return replace(v, force=True)
         return v
+
+    def submits(self, cmd: Command, held: Iterable[str] = ()) -> bool:
+        """The line puts Return down: a press or hold of Return or of a
+        RETURN_CHORDS chord (with the keys held now and `held`), or typed
+        text with a line break, or a typed m, j or o under a held Control."""
+        if cmd.verb in ("press", "hold"):
+            return presses_return(cmd, self.held_keys(held))
+        if cmd.verb in TEXT_VERBS:
+            text = cmd.args["text"]
+            if "control" in self.held_keys(held) and any(typed_key(ch) in ("m", "j", "o") for ch in text):
+                return True
+            return has_line_break(text)
+        return False
+
+    def _submits_unseen(
+        self,
+        cmd: Command,
+        under: str,
+        targets: Sequence[dict],
+        held: Iterable[str],
+        app: str | None,
+        focus: Sequence[dict] = (),
+    ) -> str:
+        """Why a line that puts Return down asks whatever the confirmations
+        setting, or "": it lands in a terminal (terminal_view), or nothing
+        names what has focus (no element of its own, no target, no focused
+        element, nothing under it) and the front app may run a shell line
+        (may_run_shell_line: unknown, or one of SHELL_LINE_APPS)."""
+        if not self.submits(cmd, held):
+            return ""
+        els = self._elements(cmd, targets) or [e for e in focus if isinstance(e, dict)]
+        term = next((el for el in els if terminal_view(el, app if self.platform == "macos" else None)), None)
+        if term is not None:
+            return f"the focused element is {element_describe(term)}, where Return runs the line"
+        if not els and not under and may_run_shell_line(app):
+            # With a known front app that runs no shell line (Safari, Mail)
+            # the focused-Return floor still asks, following the
+            # confirmations switch as on main.
+            return "the focused element is unknown"
+        return ""
 
     def _leaves_field(self, cmd: Command, targets: Sequence[dict], app: str | None, screen: Sequence[dict] = ()) -> str:
         """Why typed text goes on into a field nobody named, or "": a Tab,
@@ -2832,30 +4036,49 @@ class SafetyGate:
                 return BREAK_UNREAD
         return ""
 
-    async def _checked(self, cmd, v, frame, context, under, targets, held, allow_fast, app, screen=()) -> Verdict:
+    async def _checked(
+        self, cmd, v, frame, context, under, targets, held, allow_fast, app, screen=(), focus=()
+    ) -> Verdict:
         """The rules' verdict `v` (None: no rule matched) and the risk check.
-        `screen`: every element of this turn's table (empties_bin_target)."""
+        `screen`: every element of this turn's table (empties_bin_target).
+        `focus`: the elements with keyboard focus (deletes_selection)."""
         if v is None and self.needs_risk_check(cmd, held):
+            reported = [t for t in targets if isinstance(t, dict) and t.get(REPORTED_FOCUS)]
+            if cmd.verb in TEXT_VERBS and presses_focus(cmd) and focused_button(reported):
+                allow_fast = False  # the named field is not where the keys go
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
-            if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
+            returns = presses_return(cmd, self.held_keys(held))
+            if not floor and (presses_focus(cmd) or returns) and not command_element(cmd) and not targets and not under:
                 floor = "the focused element is unknown"
-            if not floor and presses_return(cmd):
+            if not floor and cmd.verb in TEXT_VERBS and presses_focus(cmd):
+                # The client reports a button has focus: a typed space or line
+                # break presses it, whatever field the line names. A Space or
+                # Return press has the button as its target already: its name
+                # decides (Delete, Send ask; Save does not).
+                floor = focused_button(reported)
+            if not floor and returns:
                 # A known text field with focus is no reason to trust the
                 # score: Return in a chat composer sends, and a low score let
                 # it run. It asks like unknown focus does, unless
                 # the field is a single-line search or address field, or a
                 # plain Return (Shift at most) in a document or text area of
-                # an editor app the client named.
+                # an editor app the client named. Control+M, J and O submit
+                # like Return and are never plain. In a terminal it runs the
+                # line (TERMINAL_ROLES).
                 plain = self.keys_down(cmd, held) <= {"return", "shift"}
                 editor = app if plain and self.platform == "macos" else None
-                field = next((el for el in self._elements(cmd, targets) if return_may_send(el, editor)), None)
+                els = self._elements(cmd, targets)
+                field = next((el for el in els if return_may_send(el, editor)), None)
+                term = next((el for el in els if str(el.get("role") or "") in TERMINAL_ROLES), None)
                 if field is not None:
                     # Worded so the confirmation names it (dispatch.ask).
                     floor = f"the focused element is {element_describe(field)}, where Return may send"
+                elif term is not None:
+                    floor = f"the focused element is {element_describe(term)}, where Return runs the line"
             if (
                 not floor
                 and self.untasked
@@ -2878,11 +4101,14 @@ class SafetyGate:
                 # Trash names its button only "Empty", which the offline check
                 # read as harmless while "Empty Trash" asked, and a vision
                 # decider's score varies from call to call.
-                floor = empties_bin_target(self._elements(cmd, targets), under, screen, app)
+                floor = empties_bin_target(self._elements(cmd, targets), under, screen, app, context)
             if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
                 # Tab moves focus mid-text; the space or line break after it
                 # presses whatever took focus.
                 floor = "the focused element is unknown"
+            if not floor and cmd.verb in ("press", "hold"):
+                # Delete on a selected mail, event or note deletes it.
+                floor = deletes_selection(self.keys_down(cmd, held), focus or fields_only(screen))
             if score is None:
                 # No usable score (a broken decider, see risk()): ask rather
                 # than read nothing as "no risk".
@@ -2913,31 +4139,68 @@ class SafetyGate:
         # payments (`force`) ask; deny rules still hold.
         if v.action == "allow":
             again = self.rule_check(cmd)
+            if (
+                again is not None
+                and again.reason == MULTILINE_REASON
+                and self._editor_lines.get(id(cmd)) is cmd
+                and not (self.held_keys() & CHORD_MODIFIERS or self.mouse_held())
+            ):
+                again = None  # assess let these line breaks into a document's text area
+            if (
+                again is not None
+                and again.reason == f"{CLOSE_REASON}: cmd+w"
+                and self._close_tab_lines.get(id(cmd)) is cmd
+                and self.keys_down(cmd) == {"cmd", "w"}
+                and not self.mouse_held()
+                and not self.typed_in_task
+            ):
+                again = None  # assess let this cmd+w close the browser tab the task asked to close
             if again is not None and again.action != "allow":
-                v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend)
+                # A forced ask (force) stays forced under the new reason.
+                v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend, force=v.force)
         line = self.line_check(cmd)
         if line is not None and v.action != "deny" and (line.action == "deny" or v.action == "allow"):
             # Escalate only: a Return runs the whole line typed before it.
-            v = Verdict(line.action, line.reason, v.risk, v.decision_ms, v.backend)
+            v = Verdict(line.action, line.reason, v.risk, v.decision_ms, v.backend, force=v.force)
         if v.action == "allow" and v.fast and (self.held_keys() or self.mouse_held()):
             # The fast path was granted with nothing held. A key or button
             # the line into a chord the decider never saw: fail closed.
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations and not v.force:
+        if v.action == "confirm" and not self.confirmations:
             closes = self.closes(cmd)
+            if closes and v.force:
+                # It asks anyway; the close inside it is named first, as
+                # with confirmations off it would be on its own, unless an
+                # always-ask (credentials, a system item) already names it.
+                if v.reason.startswith("always asks: "):
+                    return v
+                return replace(v, reason=f"{closes}; {v.reason}")
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.
                 return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+            if not v.force:
+                return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+        return v
+
+    def in_order_verdict(self, cmd: Command, v: Verdict) -> Verdict:
+        """ordered_verdict, then the system check again with the keys held
+        now: `hold control`, `hold cmd`, then `press q` locks the screen,
+        also when the three were assessed at once. After the confirmations
+        switch, which never lets one of these run unasked."""
+        v = self.ordered_verdict(cmd, v)
+        if v.action != "deny" and not (v.action == "confirm" and v.force):
+            system = self.system_check(cmd)
+            if system is not None:
+                v = replace(system, risk=v.risk, decision_ms=v.decision_ms, backend=v.backend)
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:
         """On a Return, the deny and agent rules on the whole line typed since
         the last one (with this line's own text, if it types the Return).
         Reads `typed_line` only, so calling it twice is the same."""
-        if not self.enters_line(cmd) or not (self.typed_line or self.typed_overflow):
+        if not self.enters_line(cmd) or not (self.typed_line or self.typed_overflow or self.typed_unknown):
             return None
         typed = cmd.verb in TEXT_VERBS and not self.chords()
         line = self.typed_line + (cmd.args["text"] if typed else "")
@@ -2946,7 +4209,32 @@ class SafetyGate:
             return Verdict(v.action, v.reason + TYPED_LINE_NOTE)
         if self.typed_overflow:
             return Verdict("confirm", f"the typed line is over {TYPED_LINE_CAP} characters, too long to check")
+        if self.typed_unknown and self._no_line_returns.get(id(cmd)) is not cmd:
+            return Verdict("confirm", UNSEEN_LINE_REASON)
         return None
+
+    @staticmethod
+    def _key_char(cmd: Command) -> str:
+        """The character a `press` or `hold` line types, or "": one key with
+        at most Shift (Space types a space, Shift a capital letter). A chord
+        with Cmd, Control or Option, or a key that types no character (Tab,
+        an arrow, Return), types none."""
+        if cmd.verb == "press":
+            keys = [_unside(k) for k in cmd.args["keys"]]
+        elif cmd.verb == "hold":
+            keys = [_unside(str(cmd.args.get("key")))]
+        else:
+            return ""
+        mods = {k for k in keys if k in MODIFIER_KEYS}
+        rest = [k for k in keys if k not in MODIFIER_KEYS]
+        if len(rest) != 1 or mods - {"shift"}:
+            return ""
+        key = rest[0]
+        if key == "space":
+            return " "
+        if len(key) == 1 and key.isprintable() and not key.isspace():
+            return key.upper() if mods else key
+        return ""
 
     def track_line(self, cmd: Command) -> None:
         """Update `typed_line` after a line that runs (command order)."""
@@ -2954,14 +4242,30 @@ class SafetyGate:
             line = self.typed_line + cmd.args["text"]
             rest = line_after(line)
             if rest is not None:
-                line, self.typed_overflow = rest, False
+                line, self.typed_overflow, self.typed_unknown = rest, False, False
         elif self.enters_line(cmd):
             if not self.typed_line.endswith("\\"):
-                self.typed_line, self.typed_overflow = "", False
+                self.typed_line, self.typed_overflow, self.typed_unknown = "", False, False
                 return
             line = self.typed_line + "\n"  # a backslash continues the line
+        elif cmd.verb in TEXT_VERBS:
+            # Under a held Cmd, Control or Option each typed character is a
+            # chord: Control and a typed p recalls the last line.
+            held = self.held_keys()
+            if any(leaves_line_unseen(held | {typed_key(ch)}) for ch in cmd.args["text"]):
+                self.typed_unknown = True
+            return
+        elif cmd.verb in ("press", "hold") and leaves_line_unseen(self.keys_down(cmd)):
+            self.typed_unknown = True
+            return
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif not self.chords() and (ch := self._key_char(cmd)):
+            # A key that types a character (`press o`, `press space`, `press
+            # shift+o`, `hold o`) is part of the line like typed text, so
+            # `type "sud"`, `press o`, `press space`, `type "ls"` is
+            # checked as sudo ls on Return (public #3207).
+            line = self.typed_line + ch
         else:
             return
         if len(line) > TYPED_LINE_CAP:
@@ -2989,7 +4293,10 @@ class SafetyGate:
 
     async def finalize(self, cmd: Command, v: Verdict) -> Verdict:
         """Ask the user for confirmation in command order."""
-        v = self.ordered_verdict(cmd, v)
+        v = self.in_order_verdict(cmd, v)
+        self._editor_lines.pop(id(cmd), None)
+        self._close_tab_lines.pop(id(cmd), None)
+        self._no_line_returns.pop(id(cmd), None)
         if v.action == "confirm" and self.live:
             ok = False
             if self.confirm is not None:
@@ -3003,6 +4310,8 @@ class SafetyGate:
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":
+            if self._may_type(cmd):
+                self.typed_in_task = True  # a cmd+w after it may lose that text: it asks again
             if cmd.verb == "hold":
                 self.held.add(cmd.args["key"])
             elif cmd.verb == "release":
@@ -3014,8 +4323,16 @@ class SafetyGate:
         return v
 
 
+def confirm_prompt(cmd: Command, verdict: Verdict) -> str:
+    """The terminal's `[y/N]` line. A line bound to its planned window
+    (public #3172) also says where its keys will go: `... into Notepad,
+    Untitled - Notepad`."""
+    into = f" into {verdict.into}" if verdict.into else ""
+    return f"\n[confirm] {describe_command(cmd)}{into}  ({verdict.reason}). Run it? [y/N] "
+
+
 async def terminal_confirm(cmd: Command, verdict: Verdict) -> bool:
-    prompt = f"\n[confirm] {describe_command(cmd)}  ({verdict.reason}). Run it? [y/N] "
+    prompt = confirm_prompt(cmd, verdict)
     try:
         async with asyncio.timeout(60):
             # Keys typed before the prompt opened are discarded; a failed

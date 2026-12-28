@@ -6,7 +6,8 @@ import pytest
 
 from freefall import instant
 from freefall.commands import Command, Rejected, parse_line, quote
-from freefall.open_links import REFUSED, link_error
+from freefall.open_links import REFUSED, link_error, planner_link
+from freefall.server.dispatch import as_sent
 from freefall.safety.gate import SafetyGate
 from test_brain import make
 from test_instant import ack, client, send, until
@@ -205,3 +206,98 @@ def test_open_never_runs_a_program_or_reaches_a_share_or_device(path):
 def test_home_folders_and_plain_files_still_reach_the_client(folder):
     command = parse_line("open " + quote(folder))
     assert isinstance(command, Command) and command.args["text"] == folder
+
+
+@pytest.mark.parametrize(
+    "written, address",
+    [
+        ('open "youtube.com"', "https://youtube.com"),
+        ("open youtube.com", "https://youtube.com"),
+        ('open "news.bbc.co.uk"', "https://news.bbc.co.uk"),
+        ('open "github.com/trending?since=daily"', "https://github.com/trending?since=daily"),
+    ],
+)
+def test_planner_open_of_a_bare_domain_goes_to_the_client_as_https(written, address):
+    # The planner path looked "youtube.com" up as an app. The
+    # parsed line, the gate and the repeat guards keep the planner's line
+    # (the Rust line parser stays in parity); only the line sent to the
+    # client, which parses it again, is the link.
+    command = parse_line(written)
+    assert isinstance(command, Command), command
+    assert command.raw == written and command.source is None
+    assert SafetyGate(platform="macos").needs_risk_check(command)
+    assert planner_link(command.args["text"]) == address
+    sent = as_sent(command).raw
+    assert sent == "open " + quote(address)
+    assert parse_line(sent).args["text"] == address
+    assert link_error(address) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "budget.csv",
+        "Notes",
+        "Notes.app",
+        "com.apple.Notes",
+        "photo.heic",
+        "zoom.us",
+        "draw.io",
+        "Battle.net",
+        "Visual Studio Code",
+        "~/example.org",
+        # File names whose extension is also a real TLD, read off the screen.
+        "invoice.zip",
+        "clip.mov",
+        "main.py",
+        "build.sh",
+        "lib.rs",
+        "Report.java",
+        "main.tf",
+        "build.mk",
+        "view.mm",
+        "https://example.com",
+    ],
+)
+def test_planner_open_keeps_names_that_are_no_web_host(name):
+    command = parse_line("open " + quote(name))
+    assert isinstance(command, Command), command
+    assert planner_link(name) is None
+    assert as_sent(command).raw == command.raw
+
+
+def test_planner_link_is_one_the_client_takes():
+    assert planner_link("example.com/" + "a" * 190) is None  # past the Mac app's 200 characters
+    assert planner_link("example.com/a b") is None
+    # .ai, .in and the like are mostly sites: a file only with a file app in front.
+    assert planner_link("claude.ai") == "https://claude.ai"
+    assert planner_link("x.in") == "https://x.in"
+    assert planner_link("logo.ai", front="Finder") is None
+    assert planner_link("logo.ai", front="Visual Studio Code") is None
+    assert planner_link("claude.ai", front="Google Chrome") == "https://claude.ai"
+    assert planner_link("news.example.ai", front="Finder") == "https://news.example.ai"  # more labels: a site
+    assert planner_link("news.example.ai") == "https://news.example.ai"
+    assert planner_link("google.co.in") == "https://google.co.in"
+    assert planner_link("  youtube.com ") == "https://youtube.com"
+
+
+def test_the_client_gets_the_https_line_for_a_planner_bare_domain(monkeypatch):
+    from test_background_recovery import planner
+    from test_server import ack as server_ack, client as server_client, send as server_send, until as server_until
+
+    seen = []
+    planner(monkeypatch, [['open "youtube.com"', 'done "opened"']], seen)
+
+    async def run():
+        async with server_client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await server_send(ws, "input.text.append", text="open youtube.com and play the first video")
+            sent = (await server_until(ws, "computer.commands"))["cmds"][0]
+            assert sent["line"] == 'open "https://youtube.com"'
+            await server_ack(ws, sent)
+            last = (await server_until(ws, "computer.commands"))["cmds"][0]
+            assert last["line"] == 'done "opened"'
+            await server_ack(ws, last)
+            await server_until(ws, "task.updated", state="done")
+
+    asyncio.run(run())

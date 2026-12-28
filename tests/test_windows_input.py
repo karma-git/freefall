@@ -5,11 +5,17 @@ Nothing here calls SendInput: tests stay offline and inject no real input.
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import sys
 from types import SimpleNamespace
 
 import pytest
+
+from freefall.act import executor
+from freefall.act.quartz import DryRunBackend
+from freefall.clock import SessionClock
+from freefall.commands import parse_line
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows-only")
 
@@ -164,6 +170,170 @@ def test_key_events_use_virtual_keys_scan_codes_and_tags(backend):
     assert inp.ki.dwFlags & W.KEYEVENTF_KEYUP and not inp.ki.dwFlags & W.KEYEVENTF_EXTENDEDKEY
     with pytest.raises(ValueError, match="unavailable key"):
         b.post(OSEvent("key_down", keycode=63, key="fn"))
+
+
+@pytest.mark.parametrize("line", ["press win+fn+f2", "press ctrl+shift+fn+a"])
+def test_unmapped_key_rejects_the_whole_windows_shortcut(monkeypatch, backend, line):
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    fake, sent = backend
+    run = executor.Executor(fake, SessionClock(), live=True)
+    result = asyncio.run(run.execute(parse_line(line), None))
+    assert result.error == "unavailable key on Windows: 'fn'" and not result.injected
+    assert not sent and not run.held.keys
+
+    asyncio.run(run.execute(parse_line("press ctrl+f2"), None))
+    assert [i.ki.wVk for batch in sent for i in batch] == [0xA2, 0x71, 0x71, 0xA2]
+
+
+@pytest.mark.parametrize("line", ["press win+fn+f2", "hold fn"])
+def test_windows_dry_run_rejects_unmapped_keys_and_releases_prior_holds(monkeypatch, line):
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    backend = DryRunBackend()
+    run = executor.Executor(backend, SessionClock())
+    asyncio.run(run.execute(parse_line("hold shift"), None))
+    result = asyncio.run(run.execute(parse_line(line), None))
+    assert result.error == "unavailable key on Windows: 'fn'"
+    assert [(e.kind, e.key) for e in backend.posted] == [("key_down", "shift"), ("key_up", "shift")]
+    assert not run.held.keys
+
+
+def test_windows_stop_takes_priority_over_unmapped_keys(monkeypatch):
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    backend = DryRunBackend()
+    run = executor.Executor(backend, SessionClock())
+    run.killswitch.trigger("stop")
+    result = asyncio.run(run.execute(parse_line("press win+fn+f2"), None))
+    assert result.error == "stopped by kill switch" and not backend.posted
+
+
+def test_macos_dry_run_still_accepts_fn(monkeypatch):
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="darwin"), raising=False)
+    backend = DryRunBackend()
+    run = executor.Executor(backend, SessionClock())
+    asyncio.run(run.execute(parse_line("press fn+f2"), None))
+    assert [e.key for e in backend.posted] == ["fn", "f2", "f2", "fn"]
+
+
+def test_windows_cli_run_ends_before_an_unmapped_shortcut_under_a_held_key(monkeypatch):
+    # Through the planner and the gate (which counts `hold shift` as held):
+    # nothing of the shortcut goes down, the held Shift is let go, and the
+    # queued Tab never runs. Before, the dry run simulated it all as done.
+    from test_brain import make
+
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    script = 'hold shift\npress win+fn+f2\npress tab\ndone "x"\n'
+    brain, provider, backend, _ = make(script, dry_run=False, max_turns=2, app_response_timeout_s=0.01)
+    provider.chunk = len(script)  # every line is queued before the shortcut runs
+    result = asyncio.run(brain.run("rename the file"))
+    assert [(e.kind, e.key) for e in backend.posted] == [("key_down", "shift"), ("key_up", "shift")]
+    assert result.status == "stopped" and [t.command for t in result.timings] == ["hold shift", "press win+fn+f2"]
+    assert "shift" in brain.gate.held and not brain.executor.held.keys
+
+
+def _windows_brain(script, gate=None, confirm=True):
+    """A CLI brain on Windows whose gate asks the user about every shortcut.
+    Returns the brain, its backend and the list of lines the user was asked about."""
+    from test_brain import make
+
+    from freefall.decide.fake import FakeDecider
+    from freefall.safety.gate import SafetyGate
+
+    asked: list[str] = []
+
+    async def answer(cmd, verdict):
+        asked.append(cmd.raw)
+        return confirm
+
+    brain, provider, backend, _ = make(script, decider=FakeDecider({"risk": 5, "step_done": 0.9}), max_turns=1)
+    provider.chunk = len(script)
+    brain.gate = gate or SafetyGate(brain.decider, live=True, confirm=answer, platform="windows")
+    if gate is not None:
+        gate.confirm = answer
+    return brain, backend, asked
+
+
+@pytest.mark.parametrize(
+    ("confirm", "reason"),
+    [(True, "press failed: unavailable key on Windows: 'fn'"), (False, "press denied")],
+)
+def test_windows_cli_run_stops_with_the_reason_when_a_shortcut_is_refused(monkeypatch, confirm, reason):
+    # Refused by the user, or approved and then refused because Windows has
+    # no Fn key: either way the run ends `stopped` with why, not `error`.
+    from brain_host import as_brain_host
+
+    as_brain_host(monkeypatch, "windows")
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    brain, backend, asked = _windows_brain('press win+fn+f2\npress tab\ndone "x"\n', confirm=confirm)
+    result = asyncio.run(brain.run("open the menu"))
+    assert asked == ["press win+fn+f2"]
+    assert (result.status, result.summary, result.error) == ("stopped", reason, None)
+    assert not backend.posted and [t.command for t in result.timings] == ["press win+fn+f2"]
+
+
+def test_windows_refused_hold_leaves_the_gate_and_the_shortcut_asks_again(monkeypatch):
+    # `hold fn` passes the gate (a modifier alone does nothing), then Windows
+    # refuses it. Fn never went down, so the gate forgets it at once, and the
+    # same shortcut later is asked about again and refused again.
+    from brain_host import as_brain_host
+
+    as_brain_host(monkeypatch, "windows")
+    monkeypatch.setattr(executor, "sys", SimpleNamespace(platform="win32"), raising=False)
+    brain, backend, asked = _windows_brain('hold fn\npress f2\ndone "x"\n')
+    result = asyncio.run(brain.run("open the menu"))
+    assert (result.status, result.summary) == ("stopped", "hold failed: unavailable key on Windows: 'fn'")
+    assert not asked and not backend.posted
+    assert brain.gate.held == set() and brain._planned_held == set()
+
+    for _ in range(2):
+        again, backend, asked = _windows_brain('press win+fn+f2\ndone "x"\n', gate=brain.gate)
+        result = asyncio.run(again.run("open the menu"))
+        assert asked == ["press win+fn+f2"] and not backend.posted
+        assert (result.status, result.summary) == ("stopped", "press failed: unavailable key on Windows: 'fn'")
+        assert brain.gate.held == set()
+
+
+def _failing_hold_brain(monkeypatch, script, fail_call, error):
+    """A brain whose executor answers its `fail_call`-th hold line (1-based) with `error`."""
+    from brain_host import as_brain_host
+    from test_brain import make
+
+    from freefall.act.executor import ExecResult
+
+    as_brain_host(monkeypatch, "macos")
+    brain, _, backend, _ = make(script, platform="macos", max_turns=1)
+    brain.cfg.dry_run = False
+    execute = brain.executor.execute
+    holds = 0
+
+    async def failing(cmd, frame):
+        nonlocal holds
+        if cmd.verb == "hold":
+            holds += 1
+            if holds == fail_call:
+                return ExecResult(cmd, error=error)
+        return await execute(cmd, frame)
+
+    monkeypatch.setattr(brain.executor, "execute", failing)
+    return brain, backend
+
+
+def test_an_unacknowledged_hold_stays_held(monkeypatch):
+    # The hold went to the app and no answer came back: it may be down, so
+    # the gate keeps it and a later press is still checked as a chord.
+    from freefall.brain import loop
+
+    brain, _ = _failing_hold_brain(monkeypatch, 'hold cmd\npress delete\ndone "x"\n', 1, loop.NO_ACKNOWLEDGEMENT)
+    asyncio.run(brain.run("delete the file"))
+    assert "cmd" in brain.gate.held and "cmd" in brain._planned_held
+
+
+def test_a_failed_second_hold_keeps_the_first_one_held(monkeypatch):
+    # `hold cmd` went down; a second `hold cmd` failed. The first is still
+    # down, so the gate keeps it.
+    brain, backend = _failing_hold_brain(monkeypatch, 'hold cmd\nhold cmd\ndone "x"\n', 2, "refused: app said no")
+    asyncio.run(brain.run("hold command"))
+    assert ("key_down", "cmd") in [(e.kind, e.key) for e in backend.posted]
+    assert "cmd" in brain.gate.held and "cmd" in brain._planned_held
 
 
 def test_unicode_types_utf16_code_units_without_layout(backend):

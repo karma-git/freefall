@@ -1,0 +1,51 @@
+{
+  "id": "real-011-open-youtube",
+  "goal": "open YouTube",
+  "app": "Safari",
+  "tags": [
+    "safari",
+    "real",
+    "open-app",
+    "keyboard"
+  ],
+  "platform": "macos",
+  "needs": [
+    "network"
+  ],
+  "source": "public video review, Dec 2026: \"open YouTube\" was looked up as an app: no app or folder by that name",
+  "start": {
+    "snapshot": "base",
+    "steps": []
+  },
+  "check": {
+    "any": [
+      {
+        "safari_url": {
+          "contains": "youtube.com"
+        }
+      },
+      {
+        "browser_url": {
+          "app": "Google Chrome",
+          "contains": "youtube.com"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "open_url": {
+        "url": "https://www.youtube.com/"
+      }
+    }
+  ],
+  "timeout_s": 60,
+  "confirm": null,
+  "harness_yes": [
+    {
+      "reason": "presses Return",
+      "line": "youtube",
+      "role": "AXTextField"
+    }
+  ]
+}

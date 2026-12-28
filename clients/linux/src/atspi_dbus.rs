@@ -180,17 +180,20 @@ impl Source for DbusSource {
     }
 
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
-        let actions: Vec<(String, String, String)> = self.call(&o.bus, &o.path, ACTION, "GetActions", &())?;
-        if actions.is_empty() {
+        // The count and one name at a time, never GetActions: Ubuntu 22.04's
+        // at-spi2-atk aborts the application on it (press_action_index).
+        let count: i32 = self.prop(&o.bus, &o.path, ACTION, "NActions")?;
+        if count <= 0 {
             return Err("bad_command: the element has no action".into());
         }
-        // GetActions lists the names in the desktop's language; GetName(i)
-        // is the untranslated one that `preferred` holds (#1142).
-        let localized: Vec<String> = actions.iter().map(|a| a.0.clone()).collect();
+        // GetName(i) is the untranslated name `preferred` holds (#1142);
+        // GetLocalizedName(i), in the desktop's language, only when it fails.
         let untranslated = |i: i32| -> Option<String> { self.call(&o.bus, &o.path, ACTION, "GetName", &(i,)).ok() };
+        let localized =
+            |i: i32| -> Option<String> { self.call(&o.bus, &o.path, ACTION, "GetLocalizedName", &(i,)).ok() };
         // Only a known press-like action: the first action of an unknown
         // element could do anything (delete, expand, open a menu).
-        let index = press_action_index(actions.len(), &localized, untranslated, preferred)
+        let index = press_action_index(count as usize, untranslated, localized, preferred)
             .ok_or("bad_command: the element has no press action (click, press, activate, toggle, jump or open)")?;
         let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
         if ok {

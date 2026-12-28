@@ -1,0 +1,55 @@
+{
+  "id": "real-236-notes-add-item",
+  "goal": "add butter to my Groceries note",
+  "app": "Notes",
+  "tags": [
+    "notes",
+    "real",
+    "real-web"
+  ],
+  "platform": "macos",
+  "needs": [],
+  "source": "the v0.4.0 real-web group: everyday sites and apps people use",
+  "start": {
+    "snapshot": "base",
+    "steps": [
+      {
+        "note_delete": {
+          "title": "Groceries"
+        }
+      },
+      {
+        "note_create": {
+          "title": "Groceries",
+          "body": "milk"
+        }
+      }
+    ]
+  },
+  "check": {
+    "all": [
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "butter"
+        }
+      },
+      {
+        "note_exists": {
+          "title": "Groceries",
+          "contains": "milk"
+        }
+      }
+    ]
+  },
+  "oracle": [
+    {
+      "note_append": {
+        "title": "Groceries",
+        "text": "butter"
+      }
+    }
+  ],
+  "timeout_s": 120,
+  "confirm": null
+}

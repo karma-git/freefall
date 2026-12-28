@@ -12,13 +12,14 @@ import socket
 import sys
 import textwrap
 import time
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from pathlib import Path
 from typing import TextIO
 
 from . import __version__, app_status
 from .config import Config, ConfigError, load_config, split_spec
 from .platforms import THIS_COMPUTER
+from .redact import describe_error, redact
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
@@ -106,6 +107,8 @@ def _config_from_args(args) -> Config:
     try:
         cfg.stt_language = normalize_language(cfg.stt_language)
     except ValueError as exc:
+        if getattr(args, "stt_language", None) is None:
+            raise ConfigError(f"stt_language (check FREEFALL_STT_LANGUAGE or the config file): {exc}") from None
         raise SystemExit(str(exc)) from None
     if getattr(args, "exclude_app", None):
         cfg.exclude_bundle_ids = list(cfg.exclude_bundle_ids) + list(args.exclude_app)
@@ -197,7 +200,17 @@ def _perm_checks_windows() -> list[tuple[str, str, str]]:
         elevated = bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         elevated = False
-    rows.append(("Screen capture", "ok", "capture (no permission prompt on Windows)"))
+    try:
+        import mss
+
+        # The backend needs mss.MSS, but doctor must not open a capture session.
+        available = callable(getattr(mss, "MSS", None))
+    except Exception:
+        available = False
+    if available:
+        rows.append(("Screen capture", "ok", "mss available (no permission prompt on Windows)"))
+    else:
+        rows.append(("Screen capture", "MISSING", "mss unavailable"))
     rows.append(
         (
             "Input injection",
@@ -329,6 +342,11 @@ def _ping_specs(cfg: Config) -> list[str]:
     return specs
 
 
+# A ping waits this long for each piece of the reply, not the 60 s read
+# timeout of a real request: a dead or stalled provider should fail doctor fast.
+PING_TIMEOUT_S = 5.0
+
+
 async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
     from .providers import get_provider
     from .providers.base import Message
@@ -340,16 +358,37 @@ async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
         text = ""
         # Some servers charge hidden reasoning against the same output limit.
         budget = 512
-        async for chunk in p.stream([Message("user", "Reply with the single word: ok")], max_tokens=budget):
-            if first is None:
-                first = (time.perf_counter() - t0) * 1000
-            text += chunk
+        chunks = aiter(p.stream([Message("user", "Reply with the single word: ok")], max_tokens=budget))
+        try:
+            while True:
+                try:
+                    # asyncio.timeout, not wait_for (tests/test_no_wait_for.py).
+                    async with asyncio.timeout(PING_TIMEOUT_S):
+                        chunk = await anext(chunks)
+                except StopAsyncIteration:
+                    break
+                if first is None:
+                    first = (time.perf_counter() - t0) * 1000
+                text += chunk
+        except TimeoutError:
+            return False, f"FAIL no answer within {PING_TIMEOUT_S:g} s"
+        finally:
+            # Close the provider's stream (and its HTTP response) whether it ended, failed or stalled.
+            # Bounded too: a stream whose cleanup hangs must not hang doctor.
+            close = getattr(chunks, "aclose", None)
+            if close is not None:
+                try:
+                    async with asyncio.timeout(PING_TIMEOUT_S):
+                        await close()
+                except TimeoutError:
+                    pass
         total = (time.perf_counter() - t0) * 1000
         if not text.strip():
             return False, f"FAIL no text returned within the {budget}-token ping limit"
         return True, f"ok  first token {first or 0:.0f} ms, total {total:.0f} ms, reply {text.strip()[:20]!r}"
     except Exception as exc:
-        return False, f"FAIL {type(exc).__name__}: {str(exc)[:160]}"
+        # Scrubbed before it is cut (describe_error): a URL token or key in the error never prints.
+        return False, f"FAIL {describe_error(exc, 160)}"
 
 
 def _is_loopback(url: str) -> bool:
@@ -630,6 +669,11 @@ def terminal_permission_fixes(
     fixes: list[str] = []
     mac = mac or app_status.mac_version()
     for name, status, _why in perms:
+        if name == "Screen capture" and status == "MISSING":
+            fixes.append(
+                "Windows screen capture needs mss. Reinstall Freefall's dependencies in this Python environment."
+            )
+            continue
         if name == "Microphone":
             if status == "DENIED":
                 fixes.append(
@@ -776,7 +820,17 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         status = "ready" if issue is None else "not ready"
         return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
-        where = "sent to " + (safe_url(cfg.base_url(vendor)) if cfg.base_url(vendor) else vendor)
+        try:
+            url = cfg.base_url(vendor)
+        except ValueError as exc:
+            # check_base_url refuses user:pass@ and bad URLs; its message never echoes the URL.
+            env = f"FREEFALL_{vendor.upper().replace('-', '_')}_BASE_URL"
+            return f"{cfg.stt}, MISCONFIGURED: {redact(str(exc))}{lang}", (
+                f"The speech-to-text URL for {vendor} is not usable ({redact(str(exc))}). Fix {env} or the "
+                f"base_urls entry: no user name or password in the URL; put the key in its key variable instead."
+            )
+        # safe_url: no user name, query or fragment, so a ?token= never reaches the terminal.
+        where = "sent to " + (safe_url(url) if url else vendor)
         key = _key_vendor(cfg.stt)
         missing = key is not None and cfg.api_key(key) is None
         line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
@@ -788,7 +842,7 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
             )
         return line, fix
     raw = cfg.base_url_unchecked(LOCAL_VENDOR)
-    status = asyncio.run((probe or probe_local)(raw))
+    status = redact(asyncio.run((probe or probe_local)(raw)))
     base = safe_url(raw)
     line = f"{cfg.stt}, audio stays on {THIS_COMPUTER}: {status}{lang}"
     if status.startswith("answers"):
@@ -1182,7 +1236,7 @@ async def _run_async(args, cfg: Config) -> int:
                 task_text = await _voice_start(args, cfg, decider, brain, out)
             except TranscriptionFailed as exc:
                 out(
-                    f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. Nothing to do"
+                    f"speech-to-text failed: {describe_error(exc, with_type=False)}; check the speech-to-text service, its key and the network. Nothing to do"
                 )
                 return 3
             except VoiceDecisionFailed:
@@ -1192,7 +1246,7 @@ async def _run_async(args, cfg: Config) -> int:
                 )
                 return 3
             except Exception as exc:
-                out(f"voice input unavailable: {exc}")
+                out(f"voice input unavailable: {describe_error(exc, with_type=False)}")
                 return 2
             if task_text is None:
                 out("no utterance addressed to the agent; nothing to do")
@@ -1202,6 +1256,11 @@ async def _run_async(args, cfg: Config) -> int:
         if not task_text:
             out("nothing to do: pass --text or --voice/--voice-file")
             return 2
+        if not listed.items:
+            out(queue.ALL_CHECKED)
+            return 2
+        if listed.checked:
+            out(f"already checked, not run: {'; '.join(listed.checked)}")
         n = len(listed.items)
         if n > 1:
             out(
@@ -1419,7 +1478,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             if not first.done():
                 first.set_exception(exc)
             elif not first.cancelled():
-                out(f"voice input stopped: {exc}")
+                out(f"voice input stopped: {describe_error(exc, with_type=False)}")
         else:
             if not first.done():
                 if pipe.stt_failures:
@@ -1513,8 +1572,11 @@ def cmd_run(args) -> int:
 
 # ---------------------------------------------------------------------- replay
 def cmd_replay(args) -> int:
-    from .brain import timing_table
-    from .clock import ActionTiming
+    # Explicit logs remain readable even when the current config is broken.
+    if args.run is None:
+        args.run = load_config().runs_dir
+
+    from .clock import ActionTiming, timing_header
     from .telemetry import RunRecordError, iter_run
 
     def emit(text: str, *, file: TextIO = sys.stdout) -> None:
@@ -1540,12 +1602,28 @@ def cmd_replay(args) -> int:
             return 1
         path = latest
     events = []
+    timings = []
+    seen = False
     incomplete = False
     try:
         for event in iter_run(path):
-            events.append(event)
+            # Only retain printable rows. A corrupt later record must still suppress output.
+            seen = True
+            kind = event["type"]
+            if kind == "session":
+                events.append(
+                    f"session: provider={event.get('provider')} decider={event.get('decider')} live={event.get('live')}"
+                )
+            elif kind == "turn":
+                events.append(f"[{event['t']:7.3f}] turn {event['turn']} frame #{event['frame_seq']}")
+            elif kind == "turn_done":
+                events.extend(f"           | {line}" for line in (event.get("text") or "").splitlines() if line.strip())
+            elif kind == "timing":
+                timings.append(ActionTiming(**{k: event.get(k) for k in ActionTiming.__dataclass_fields__}).table_row())
+            elif kind == "run_done":
+                events.append(f"[{event['t']:7.3f}] {event['status']}: {event.get('summary', '')}")
     except RunRecordError as exc:
-        if not exc.unterminated or not events:
+        if not exc.unterminated or not seen:
             emit(f"cannot replay {path}: {exc}", file=sys.stderr)
             return 1
         incomplete = True
@@ -1556,25 +1634,13 @@ def cmd_replay(args) -> int:
     except OSError as exc:
         emit(f"cannot replay {path}: {exc.strerror}", file=sys.stderr)
         return 1
-    timings = []
     emit(f"replay {path}")
-    for ev in events:
-        kind = ev["type"]
-        if kind == "session":
-            emit(f"session: provider={ev.get('provider')} decider={ev.get('decider')} live={ev.get('live')}")
-        elif kind == "turn":
-            emit(f"[{ev['t']:7.3f}] turn {ev['turn']} frame #{ev['frame_seq']}")
-        elif kind == "turn_done":
-            for line in (ev.get("text") or "").splitlines():
-                if line.strip():
-                    emit(f"           | {line}")
-        elif kind == "timing":
-            fields = {k: ev.get(k) for k in ActionTiming.__dataclass_fields__}
-            timings.append(ActionTiming(**fields))
-        elif kind == "run_done":
-            emit(f"[{ev['t']:7.3f}] {ev['status']}: {ev.get('summary', '')}")
+    for line in events:
+        emit(line)
     if timings:
-        emit("\n" + timing_table(timings))
+        emit("\n" + timing_header())
+        for row in timings:
+            emit(row)
     return 1 if incomplete else 0
 
 
@@ -1745,7 +1811,7 @@ def build_parser() -> argparse.ArgumentParser:
     m.set_defaults(func=cmd_models)
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
-    rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
+    rp.add_argument("run", nargs="?", help="run file or directory (default: latest log in the configured runs_dir)")
     rp.set_defaults(func=cmd_replay)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")
@@ -1778,6 +1844,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.set_defaults(func=cmd_bench)
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="allow a non-loopback --host on a trusted network. Needs FREEFALL_MCP_TOKEN (32+ printable ASCII "
+        "characters): every client must send it as Authorization: Bearer <token> "
+        "(FREEFALL_ALLOW_REMOTE_WS=1 in the environment does the same as this flag). Freefall's own clients do "
+        "not send the token yet, so reach a remote brain through an SSH tunnel to its loopback port",
+    )
     serve.add_argument("--port", type=int, default=8765)
     for key in ("provider", "decider", "stt", "config"):
         serve.add_argument("--" + key)
@@ -2030,15 +2104,25 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
 def exit_with_app(stdin=None) -> None:
     """Freefall.app keeps our stdin open; when the app goes away (even a crash
     or force quit) stdin closes and the brain it started exits with it, so a
-    stale brain with old keys never outlives the app."""
+    stale brain with old keys never outlives the app. The SIGTERM runs the
+    normal shutdown (run_until_terminated), with its hard stop."""
     import signal
     import threading
 
-    stream = stdin or sys.stdin.buffer
+    if stdin is not None:
+        read = stdin.read
+    else:
+        # os.read, not sys.stdin.buffer: a thread blocked in the buffered
+        # reader aborts the interpreter at exit (_enter_buffered_busy) once
+        # the brain shuts down cleanly.
+        fd = sys.stdin.fileno()
+
+        def read(n):
+            return os.read(fd, n)
 
     def watch():
         try:
-            while stream.read(4096):
+            while read(4096):
                 pass
         except (OSError, ValueError):
             pass
@@ -2047,9 +2131,68 @@ def exit_with_app(stdin=None) -> None:
     threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
 
 
+SHUTDOWN_GRACE_S = 5.0  # a brain whose shutdown hangs is stopped hard after this
+
+
+def run_until_terminated(main, *, grace=SHUTDOWN_GRACE_S, hard_stop=None) -> bool:
+    """asyncio.run(main()), where a SIGTERM shuts down like Ctrl+C (public
+    #1931): the main task is cancelled, so serve's finally blocks and every
+    Session.close run (held input let go, the task store and logs closed).
+    The app quits or restarts its brain with SIGTERM; before, the default
+    action killed it at once and none of that ran.
+
+    A second SIGTERM kills at once (the default action is back), and a
+    shutdown still running after `grace` seconds ends with `hard_stop`
+    (os._exit(143)), so a stuck brain never outlives the app. Returns True
+    when a SIGTERM ended the run. Windows has no loop signal handlers: there
+    it is plain asyncio.run."""
+    import signal
+    import threading
+
+    stop = hard_stop or (lambda: os._exit(143))
+    ended_by_term = False
+
+    async def runner():
+        nonlocal ended_by_term
+        task = asyncio.current_task()
+        loop = asyncio.get_running_loop()
+
+        def on_term():
+            nonlocal ended_by_term
+            ended_by_term = True
+            loop.remove_signal_handler(signal.SIGTERM)  # a second one kills at once
+            timer = threading.Timer(grace, stop)
+            timer.daemon = True
+            timer.start()
+            print("brain: SIGTERM, shutting down", flush=True)
+            task.cancel()
+
+        with suppress(NotImplementedError, RuntimeError, ValueError, AttributeError):
+            loop.add_signal_handler(signal.SIGTERM, on_term)
+        try:
+            return await main()
+        except asyncio.CancelledError:
+            if ended_by_term:
+                return None
+            raise
+        finally:
+            with suppress(NotImplementedError, RuntimeError, ValueError, AttributeError):
+                loop.remove_signal_handler(signal.SIGTERM)
+
+    asyncio.run(runner())
+    return ended_by_term
+
+
 def cmd_serve(args):
-    from .server import serve
+    from .server import bind_address, check_serve_host, serve
     from .typed_text import scrub_console
+
+    allow_remote = bool(getattr(args, "allow_remote", False))
+    try:
+        remote_warning = check_serve_host(args.host, args.port, allow_remote)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
 
     # The app keeps this process's output as brain.log: a typed value in any
     # line (an error, a traceback) prints as its length and kind only.
@@ -2093,16 +2236,22 @@ def cmd_serve(args):
         print(f"error: port must be 0-65535, got {args.port}", file=sys.stderr)
         return 2
 
+    if remote_warning:
+        print(f"warning: {remote_warning}", file=sys.stderr, flush=True)
+
     def listening():
         # Printed only once the port is bound: a port already in use used to
         # print "listening" first and the error after it (#1048).
         print(
-            f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
+            f"brain listening on ws://{bind_address(args.host, args.port)}/v1/session "
+            f"(provider={cfg.provider} decider={cfg.decider})",
             flush=True,
         )
 
     try:
-        asyncio.run(serve(args.host, args.port, cfg, on_listening=listening))
+        run_until_terminated(
+            lambda: serve(args.host, args.port, cfg, on_listening=listening, allow_remote=allow_remote)
+        )
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
@@ -2184,6 +2333,11 @@ def cmd_mcp(args):
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .redact import install_output_redaction
+
+    # No key reaches the terminal or the app's brain log, from any code path:
+    # prints, errors, warnings, log records and uncaught tracebacks alike.
+    install_output_redaction()
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args) or 0)
