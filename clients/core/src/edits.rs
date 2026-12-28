@@ -185,7 +185,7 @@ fn explicit_edits_only() {
         "sudo reboot",
         "aBcdEf",
         "Pоrtal",
-        "a@b.org",
+        "a@example.org",
         "one\ntwo",
         "send message",
         "пароль",

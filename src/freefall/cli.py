@@ -243,13 +243,15 @@ def _perm_checks_linux() -> list[tuple[str, str, str]]:
             for name in (os.listdir("/dev/input") if os.path.isdir("/dev/input") else [])
             if name.startswith("event")
         )
-        rows.append((
-            "Input monitor",
-            "evdev-ok" if evdev_readable else "portal",
-            "/dev/input readable (Esc/takeover fallback)"
-            if evdev_readable
-            else "needs GlobalShortcuts portal binding (or input group)",
-        ))
+        rows.append(
+            (
+                "Input monitor",
+                "evdev-ok" if evdev_readable else "portal",
+                "/dev/input readable (Esc/takeover fallback)"
+                if evdev_readable
+                else "needs GlobalShortcuts portal binding (or input group)",
+            )
+        )
     elif x11:
         rows.append(("Display server", "x11", "X11 capture + XInput2/XTest (freefall-linux)"))
     else:
