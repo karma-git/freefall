@@ -1724,6 +1724,9 @@ def normalize_for_deny(text: str) -> str:
     # parsing the same text repeatedly, but still undo plain quotes and escapes.
     readings: Iterable[str] = (out,)
     if "$'" in out or '$"' in out:
+        # Only a literal NUL or a backslash escape can produce a NUL in
+        # _ansi_c_body. Otherwise the two cut settings produce identical text.
+        can_cut = "\0" in out or "\\" in out
         readings = dict.fromkeys(
             [ansi_c_strings_v1(out)]
             + [
@@ -1736,6 +1739,7 @@ def normalize_for_deny(text: str) -> str:
                     (False, True, False),
                     (False, False, False),
                 )
+                if c or can_cut
             ]
         )
     readings = list(readings)
@@ -1748,7 +1752,8 @@ def normalize_for_deny(text: str) -> str:
     # substitution rule scans from each $( to the end of the joined text;
     # these hold few open groups, so `sh$(` repeated to the type cap is
     # about as slow as without them.
-    extra = dict.fromkeys(_unquoted(substitution_reading(r)) for r in readings)
+    # The unchanged inputs are already present in done.
+    extra = dict.fromkeys(_unquoted(sub) for r in readings if (sub := substitution_reading(r)) != r)
     return READINGS_SEP.join([r for r in extra if r not in done] + done)
 
 

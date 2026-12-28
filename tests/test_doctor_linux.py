@@ -35,7 +35,11 @@ def test_perm_checks_linux_wayland_and_x11(monkeypatch):
 
 
 def test_doctor_on_linux_skips_macos_checks(monkeypatch, capsys, tmp_path):
+    # Simulating Linux on Windows does not provide POSIX uid checks.
+    # This test only exercises the desktop diagnostics.
+    monkeypatch.setattr("freefall.datadir.report", lambda folder: [])
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(cli, "THIS_COMPUTER", "this computer")  # computed at import time
     monkeypatch.setenv("OPENROUTER_API_KEY", "x")
     monkeypatch.chdir(tmp_path)
     toml = tmp_path / "freefall.toml"
