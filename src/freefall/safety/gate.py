@@ -1699,6 +1699,13 @@ def substitution_reading(text: str) -> str:
     text = _EMPTY_PARAMS.sub("", text)
     text = _LITERAL_OUTPUT.sub(_literal_output, text)
     text = _expand_variables(text)
+    # Without parentheses there are no brackets to flatten. The only
+    # groups that can disappear are pairs of backticks containing blanks.
+    # Check after expansion, which can create an empty pair.
+    if "(" not in text and ")" not in text:
+        if not re.search(r"`[ \t\n\r\f\v]*`", text):
+            return text
+        return _drop_empty_substitutions(text)
     return _flatten_substitutions(_drop_empty_substitutions(text))
 
 
@@ -1727,6 +1734,10 @@ def normalize_for_deny(text: str) -> str:
         # Only a literal NUL or a backslash escape can produce a NUL in
         # _ansi_c_body. Otherwise the two cut settings produce identical text.
         can_cut = "\0" in out or "\\" in out
+        # The legacy quote reader differs on arithmetic parentheses, case
+        # patterns and function declarations. Without any of those markers
+        # it contributes a duplicate reading.
+        needs_legacy = any(marker in out for marker in ("(", ")", "case", "esac", "function"))
         readings = dict.fromkeys(
             [ansi_c_strings_v1(out)]
             + [
@@ -1739,7 +1750,7 @@ def normalize_for_deny(text: str) -> str:
                     (False, True, False),
                     (False, False, False),
                 )
-                if c or can_cut
+                if (c or can_cut) and (not legacy or needs_legacy)
             ]
         )
     readings = list(readings)
