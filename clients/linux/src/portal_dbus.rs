@@ -175,11 +175,20 @@ impl Portal {
     /// source), None for full screen. Shows the compositor's picker unless a
     /// saved restore token for this kind of session still works (public
     /// #2608, `restore`).
-    pub fn start(mut self, private: Option<&str>, remote: bool) -> Result<PortalSession, String> {
+    pub fn start(self, private: Option<&str>, remote: bool) -> Result<PortalSession, String> {
+        self.start_scoped(private, remote, None)
+    }
+
+    pub(crate) fn start_scoped(
+        mut self,
+        private: Option<&str>,
+        remote: bool,
+        instance: Option<&str>,
+    ) -> Result<PortalSession, String> {
         if remote {
             self.require_remote_desktop()?;
         }
-        let key = restore::Key::new(remote, private);
+        let key = restore::Key::new(remote, private.map(|name| instance.unwrap_or(name)));
         let store = restore::store_for(&key);
         let (session, restored) = restore::start_with(store.as_ref(), &key, |token| {
             // The portal may show its picker (always without a saved choice,
@@ -500,6 +509,10 @@ impl PortalCapture {
 }
 
 impl Capture for PortalCapture {
+    fn check_stream(&self) -> Result<(), String> {
+        self.frames.latest_size().map(|_| ())
+    }
+
     fn refresh(&mut self) {
         let next = self.frames.wait_frame(portal::REFRESH_FRAME_TIMEOUT);
         if let Ok(ref frame) = next {

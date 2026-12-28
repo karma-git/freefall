@@ -14,7 +14,7 @@
 //!   also kept per `--private` name (its file is named by the SHA-256 of
 //!   the whole name): a window picked for one app is never restored for
 //!   another app, and never for full screen. `--private pid:N` is never
-//!   kept, since a later process with that number is another app.
+//!   kept by PID alone. Window sessions use a boot, process and window identity.
 //!
 //! A restored window prints one line with the file to delete to pick again.
 //!
@@ -47,6 +47,19 @@ pub struct Key {
     /// Private mode: the `--private` name the window was picked for. None is
     /// full screen (a monitor source).
     pub window_for: Option<String>,
+}
+
+pub fn instance_name(
+    boot: &str,
+    t: freefall_client_core::privacy::TargetBinding,
+    window: &crate::atspi::ObjRef,
+) -> String {
+    let id = format!("{boot}:{}:{}:{}:{}", t.pid, t.start_time, window.bus, window.path);
+    format!(
+        "instance-{}-{}",
+        t.pid,
+        freefall_client_core::owner::sha256_hex(id.as_bytes())
+    )
 }
 
 impl Key {

@@ -340,9 +340,36 @@ class WireGate(SafetyGate):
             return key
         return None
 
+    def linux_refusal(self, cmd):
+        """Check feasibility before even a forced ask, including instant commands."""
+        s = self.s
+        if s.mode != "background" or not getattr(s, "linux_elements_only", False):
+            return ""
+        window = "linux.window.v1" in s.capabilities and s.private_capture
+        if cmd.verb == "scroll" and window and bool(cmd.args["dx"]) != bool(cmd.args["dy"]):
+            return ""
+        if cmd.verb in {"el_press", "el_focus", "el_type"}:
+            el = cmd.args.get("element") or {}
+            role = el.get("role")
+            if window and cmd.verb == "el_press" and not (el.get("title") or el.get("label")):
+                return "Cannot verify an unnamed control in a window session"
+            if role in {"password", "AXSecureTextField"}:
+                return "Linux Background cannot act on protected fields"
+            if cmd.verb == "el_type" and role != "field":
+                return "Linux Background needs an editable field"
+            if window or (
+                cmd.verb != "el_focus" and not (cmd.verb == "el_press" and role in {"field", "combobox", "document"})
+            ):
+                return ""
+        elif cmd.verb not in MUTATING | {"move"}:
+            return ""
+        return "Linux Background needs a supported numbered control in the current AT-SPI table"
+
     async def finalize(self, cmd, v):
         s = self.s
         s.search_edit = None
+        if reason := self.linux_refusal(cmd):
+            v = replace(v, action="deny", reason=reason)
         key = await self.search_binding(cmd, v)
         if key:
             v = replace(v, action="allow", reason="")

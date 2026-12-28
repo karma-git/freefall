@@ -41,6 +41,7 @@ pub struct Gate {
     ask: Ask,
     /// What is shared and how to stop, printed once the user said yes.
     sharing: Option<String>,
+    graphical: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -55,6 +56,16 @@ impl Gate {
             yes,
             ask,
             sharing: None,
+            graphical: false,
+        }
+    }
+
+    /// One graphical grant for this connection. The callback receives the
+    /// recipients only. Neither --yes nor the terminal consent file applies.
+    pub fn session(ask: Ask) -> Self {
+        Self {
+            graphical: true,
+            ..Self::new(None, false, ask)
         }
     }
 
@@ -128,10 +139,10 @@ impl Gate {
                  while this run lasts.{changed} No screen is sent before you accept. \
                  Press Enter to accept, or type n and Enter to stop: "
             );
-            let answer = (self.ask)(&question, idle);
+            let answer = (self.ask)(if self.graphical { &whom } else { &question }, idle);
             let yes = answer.as_deref().is_some_and(|a| {
                 let a = a.trim().to_ascii_lowercase();
-                a.is_empty() || a == "y" || a == "yes"
+                (!self.graphical && a.is_empty()) || a == "y" || a == "yes"
             });
             if !yes {
                 return Err(match answer {

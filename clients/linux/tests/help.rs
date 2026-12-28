@@ -14,6 +14,8 @@ fn help_explains_the_simulated_desktop_without_contacting_a_brain() {
         assert!(help.contains("simulated desktop"));
         assert!(help.contains("model"));
         assert!(help.contains("--max-width"));
+        assert!(help.contains("--window-session"));
+        assert!(help.contains("--then"));
     }
     let bad = Command::new(env!("CARGO_BIN_EXE_freefall-linux"))
         .arg("--unknown")

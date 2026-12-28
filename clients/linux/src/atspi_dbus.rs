@@ -179,6 +179,27 @@ impl Source for DbusSource {
         self.call(&o.bus, &o.path, TEXT, "GetText", &(0i32, max)).ok()
     }
 
+    fn scroll_value(&mut self, o: &ObjRef, delta: i64) -> Result<(), String> {
+        const VALUE: &str = "org.a11y.atspi.Value";
+        let info = self.info(o)?;
+        if info.role_name != "scroll bar" || !info.has("Value") {
+            return Err("stale scrollbar".into());
+        }
+        let get = |name| self.prop::<f64>(&o.bus, &o.path, VALUE, name);
+        let (lo, hi, now) = (get("MinimumValue")?, get("MaximumValue")?, get("CurrentValue")?);
+        if ![lo, hi, now].iter().all(|n| n.is_finite()) || lo >= hi {
+            return Err("invalid scroll range".into());
+        }
+        let next = (now + delta as f64).clamp(lo, hi);
+        self.call(
+            &o.bus,
+            &o.path,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            &(VALUE, "CurrentValue", Value::from(next)),
+        )
+    }
+
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
         // The count and one name at a time, never GetActions: Ubuntu 22.04's
         // at-spi2-atk aborts the application on it (press_action_index).

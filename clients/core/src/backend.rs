@@ -17,6 +17,11 @@ pub struct Frame {
 }
 
 pub trait Capture {
+    /// Check for a revoked stream immediately before accessibility input.
+    fn check_stream(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Re-read the display layout before bounds are used for a frame
     /// (#748). Default: no-op for backends that already read live
     /// coordinates (X11) or cannot change (portal snapshots). The session
@@ -54,6 +59,10 @@ pub enum AxAction {
 }
 
 pub trait Accessibility {
+    fn scroll(&mut self, _target: TargetBinding, _dx: i64, _dy: i64) -> Result<(), String> {
+        Err("no accessible scrollbar".into())
+    }
+
     /// The bound target's accessibility tree, rects in pixels of the frame
     /// that shows `region` at `frame` size. Reads only that process.
     /// Windows: UI Automation. Linux: AT-SPI.
