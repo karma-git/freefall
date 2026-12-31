@@ -5,6 +5,7 @@
 //! Never run on real Linux by its author: cross-checked from macOS; the Xvfb
 //! end-to-end test exercises it against at-spi2-core and a GTK app.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -58,6 +59,8 @@ fn insert_length(text: &str, toolkit_name: impl FnOnce() -> Result<String, Strin
 
 pub struct DbusSource {
     conn: Connection,
+    // Per target connection, so a tree read never registers the same event twice.
+    chromium: HashMap<String, bool>,
 }
 
 impl DbusSource {
@@ -93,7 +96,10 @@ impl DbusSource {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .map_err(e)?;
-        Ok(DbusSource { conn })
+        Ok(DbusSource {
+            conn,
+            chromium: HashMap::new(),
+        })
     }
 
     fn call<B, R>(&self, dest: &str, path: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
@@ -154,6 +160,30 @@ impl Source for DbusSource {
             &(bus,),
         )
         .ok()
+    }
+
+    fn focus_requires_active_window(&mut self, app: &ObjRef) -> bool {
+        if let Some(&chromium) = self.chromium.get(&app.bus) {
+            return chromium;
+        }
+        let Ok(toolkit) = self.prop::<String>(&app.bus, &app.path, APPLICATION, "ToolkitName") else {
+            return false;
+        };
+        let chromium = toolkit.eq_ignore_ascii_case("Chromium");
+        if chromium {
+            // Chromium can leave ACTIVE unset until an accessibility client
+            // registers interest. Request no properties and only this app.
+            // The registry removes the subscription on disconnect.
+            let _ = self.call::<_, ()>(
+                REGISTRY,
+                "/org/a11y/atspi/registry",
+                REGISTRY,
+                "RegisterEvent",
+                &("object:state-changed:focused", Vec::<&str>::new(), &app.bus),
+            );
+        }
+        self.chromium.insert(app.bus.clone(), chromium);
+        chromium
     }
 
     fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {

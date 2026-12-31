@@ -9,6 +9,8 @@
 #   sudo apt-get install -y xvfb at-spi2-core dbus dbus-x11 python3-gi gir1.2-gtk-3.0
 # Also test a Qt 6 entry: install python3-pyqt6 and qt6-qpa-plugins, then
 # run FREEFALL_QT_E2E=1 make e2e-linux.
+# For the Chrome focus test alone, install google-chrome and xdotool and
+# run FREEFALL_CHROME_E2E=1 clients/linux/scripts/e2e.sh.
 #
 # Set FREEFALL_PYTHON to a Python with the brain installed to also run the
 # whole client against the brain with the scripted fake model.
@@ -31,8 +33,14 @@ fi
 mkdir -p "$ROOT/.scratch"
 SCRATCH=$(mktemp -d "$ROOT/.scratch/linux-e2e.XXXXXXXX")
 PIDS=()
+CHROME_PID=""
 cleanup() {
   local result=$?
+  # Let Chrome finish writing its disposable profile before closing Xvfb.
+  if [ -n "$CHROME_PID" ]; then
+    kill "$CHROME_PID" 2>/dev/null || true
+    wait "$CHROME_PID" 2>/dev/null || true
+  fi
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
   if [ "$result" -eq 0 ]; then
@@ -99,7 +107,15 @@ start_fixture() { # toolkit status [args ...]
 start_fixture gtk "$SCRATCH/target.json" --name freefall-fixture --color '#2050c0' --at 100 100
 start_fixture gtk "$SCRATCH/other.json" --name freefall-other --color '#e02020' --at 300 200
 test_args=()
-if [ "${FREEFALL_QT_E2E:-0}" = 1 ]; then
+if [ "${FREEFALL_CHROME_E2E:-0}" = 1 ]; then
+  echo '<title>FocusFixture</title><input aria-label="Search" autofocus>' >"$SCRATCH/focus.html"
+  ACCESSIBILITY_ENABLED=1 google-chrome --ozone-platform=x11 --force-renderer-accessibility \
+    --no-first-run --no-default-browser-check --disable-background-networking --password-store=basic \
+    --user-data-dir="$SCRATCH/profile" --app="file://$SCRATCH/focus.html" >"$SCRATCH/chrome.log" 2>&1 &
+  CHROME_PID=$!
+  export FREEFALL_CHROME_PID=$CHROME_PID
+  test_args+=(--ignored --exact chromium_focus)
+elif [ "${FREEFALL_QT_E2E:-0}" = 1 ]; then
   export FREEFALL_QT_STATUS="$SCRATCH/qt.json"
   QT_QPA_PLATFORM=xcb QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 start_fixture qt "$FREEFALL_QT_STATUS"
   test_args+=(--include-ignored --test-threads=1)

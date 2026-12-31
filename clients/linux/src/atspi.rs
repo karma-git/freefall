@@ -64,6 +64,7 @@ fn is_dialog_name(role_name: &str) -> bool {
 
 /// AtspiStateType bits used here.
 pub mod state {
+    pub const ACTIVE: u32 = 1;
     pub const ENABLED: u32 = 8;
     pub const FOCUSED: u32 = 12;
     pub const SENSITIVE: u32 = 24;
@@ -169,6 +170,10 @@ pub trait Source {
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
     /// Unix pid of the D-Bus connection that owns `bus`.
     fn pid(&mut self, bus: &str) -> Option<u32>;
+    /// Some toolkits keep FOCUSED on a control when its window loses the keyboard.
+    fn focus_requires_active_window(&mut self, _app: &ObjRef) -> bool {
+        false
+    }
     fn info(&mut self, obj: &ObjRef) -> Result<NodeInfo, String>;
     fn children(&mut self, obj: &ObjRef) -> Result<Vec<ObjRef>, String>;
     /// Text interface contents, at most `max` characters.
@@ -289,7 +294,7 @@ impl Walk<'_> {
         ok
     }
 
-    fn node(&mut self, obj: &ObjRef, depth: usize) -> Option<Accessible> {
+    fn node(&mut self, obj: &ObjRef, depth: usize, focus_allowed: bool) -> Option<Accessible> {
         if depth > MAX_DEPTH || self.nodes >= MAX_NODES {
             return None;
         }
@@ -300,6 +305,9 @@ impl Walk<'_> {
         if depth > 0 && !has_state(&info.states, state::SHOWING) {
             return None;
         }
+        // Only the application's top-level window can vouch for its subtree.
+        // ACTIVE on a nested tab or control does not mean it has the keyboard.
+        let focus_allowed = focus_allowed || (depth == 1 && has_state(&info.states, state::ACTIVE));
         let secure = info.secure();
         let rect = info
             .extents
@@ -324,7 +332,8 @@ impl Walk<'_> {
             description: info.description.clone(),
             text,
             enabled,
-            focused: has_state(&info.states, state::FOCUSED),
+            // Keep the password guard conservative even if ACTIVE is missing.
+            focused: (focus_allowed || secure) && has_state(&info.states, state::FOCUSED),
             rect,
             dialog: !secure && is_dialog(info.role, &info.role_name),
             children: Vec::new(),
@@ -352,7 +361,7 @@ impl Walk<'_> {
             if child.bus != obj.bus && !self.owned_by_target(&child.bus) {
                 continue;
             }
-            if let Some(c) = self.node(&child, depth + 1) {
+            if let Some(c) = self.node(&child, depth + 1, focus_allowed) {
                 a.children.push(c);
             }
         }
@@ -383,7 +392,8 @@ pub fn read_tree(
     };
     let mut roots = Vec::new();
     for app in &apps {
-        if let Some(a) = w.node(app, 0) {
+        let focus_allowed = !w.src.focus_requires_active_window(app);
+        if let Some(a) = w.node(app, 0, focus_allowed) {
             roots.push(to_ax(&a, target));
         }
     }
@@ -582,6 +592,7 @@ pub mod tests {
     /// A scripted AT-SPI bus: two applications, one of them the target.
     #[derive(Default)]
     pub struct FakeBus {
+        chromium: bool,
         pub pids: HashMap<String, u32>,
         pub nodes: HashMap<ObjRef, (NodeInfo, Vec<ObjRef>, Option<String>)>,
         pub text_reads: Vec<ObjRef>,
@@ -774,6 +785,9 @@ pub mod tests {
         fn pid(&mut self, bus: &str) -> Option<u32> {
             self.pids.get(bus).copied()
         }
+        fn focus_requires_active_window(&mut self, _app: &ObjRef) -> bool {
+            self.chromium
+        }
         fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {
             self.info_reads.push(o.clone());
             self.nodes.get(o).map(|n| n.0.clone()).ok_or("gone".into())
@@ -885,6 +899,32 @@ pub mod tests {
         };
         let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10]).unwrap();
         assert!(roots.is_empty() && listed.is_empty() && bus.info_reads.is_empty());
+    }
+
+    #[test]
+    fn chromium_focus_requires_an_active_window() {
+        use freefall_client_core::privacy::{focused_element, types_into_secure};
+
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let read = |bus: &mut FakeBus| {
+            read_tree(bus, target, &probe, [0.0, 0.0, 800.0, 600.0], [800, 600])
+                .unwrap()
+                .0
+        };
+        let mut bus = FakeBus::fixture();
+        bus.nodes.get_mut(&obj(":1.5", "/name")).unwrap().0.states[0] |= 1 << state::FOCUSED;
+        let field = Some(("field".to_string(), "Name".to_string()));
+        assert_eq!(focused_element(&read(&mut bus), target), field, "other toolkits");
+        bus.chromium = true;
+        assert_eq!(focused_element(&read(&mut bus), target), None);
+        bus.nodes.get_mut(&obj(":1.5", "/w")).unwrap().0.states[0] |= 1 << state::ACTIVE;
+        assert_eq!(focused_element(&read(&mut bus), target), field);
+
+        // A missing ACTIVE bit must never relax the password check.
+        bus.nodes.get_mut(&obj(":1.5", "/w")).unwrap().0.states = showing();
+        bus.nodes.get_mut(&obj(":1.5", "/pw")).unwrap().0.states[0] |= 1 << state::FOCUSED;
+        assert!(types_into_secure(&read(&mut bus), target, None));
     }
 
     #[test]

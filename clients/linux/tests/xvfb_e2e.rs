@@ -68,6 +68,54 @@ fn is_red(p: &[u8]) -> bool {
 }
 
 #[test]
+#[ignore = "run FREEFALL_CHROME_E2E=1 clients/linux/scripts/e2e.sh"]
+fn chromium_focus() {
+    use freefall_client_core::privacy::focused_element;
+
+    if !enabled() || std::env::var_os("FREEFALL_CHROME_PID").is_none() {
+        return;
+    }
+    let pid = std::env::var("FREEFALL_CHROME_PID").unwrap().parse().unwrap();
+    let target = TargetBinding {
+        pid,
+        start_time: ProcProbe.start_time(pid).expect("Chrome is running"),
+    };
+    let mut ax = AtspiAx::new(DbusSource::connect().unwrap(), Box::new(ProcProbe));
+    let field = Some(("field".to_string(), "Search".to_string()));
+    // Chromium keeps FOCUSED on the HTML input even while GTK has the keyboard.
+    for (title, expected) in [
+        ("FocusFixture", &field),
+        ("freefall-other", &None),
+        ("FocusFixture", &field),
+    ] {
+        wait_for(title, || {
+            let out = Command::new("xdotool")
+                .args(["search", "--onlyvisible", "--name", title, "windowfocus"])
+                .args(["getwindowfocus", "getwindowname"])
+                .output()
+                .expect("xdotool installed");
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains(title)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let tree = ax.tree(target, [0.0, 0.0, 1280.0, 800.0], [1280, 800]).unwrap();
+            let focus = focused_element(&tree, target);
+            let (table, _) = element_table(&tree, target, [1280, 800]);
+            let listed = table
+                .iter()
+                .any(|e| e.role == "field" && e.title.as_deref() == Some("Search"));
+            if (listed && &focus == expected) || Instant::now() >= deadline {
+                eprintln!("X focus on {title}: {focus:?}");
+                assert!(listed, "the input must remain in the tree");
+                assert_eq!(&focus, expected);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
 #[ignore = "run FREEFALL_QT_E2E=1 make e2e-linux with PyQt6 installed"]
 fn qt_insert_text() {
     if !enabled() {
